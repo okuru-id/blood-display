@@ -1,0 +1,80 @@
+name: ipad
+# Membuat app iPad tanpa tanda tangan. Tidak ada kunci atau akun Apple di sini:
+# tanda tangan terjadi di laptop, lewat ios/scripts/pasang.sh.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ipad.yml", "!**.md", "!ios/scripts/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    # Di repo privat menit macOS memotong jatah, jadi build hanya jalan di repo publik.
+    if: ${{ !github.event.repository.private }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild build -project IpadDisplay.xcodeproj -scheme IpadDisplay \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath out CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
+      - name: Kemas
+        run: |
+          set -euo pipefail
+          products=out/Build/Products/Release-iphoneos
+          mkdir -p dist/Payload
+          cp -R "$products/IpadDisplay.app" dist/Payload/
+          plutil -p dist/Payload/IpadDisplay.app/Info.plist
+          (cd dist && zip -qry IpadDisplay.ipa Payload && rm -r Payload)
+          cp -R "$products/IpadDisplay.app.dSYM" dist/
+          (cd dist && shasum -a 256 IpadDisplay.ipa | tee SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ipad
+          path: ios/dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  blood:
+    name: Library Blood untuk iPad (percobaan)
+    if: ${{ !github.event.repository.private }}
+    runs-on: xcode-27
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz
+      BLOOD_SHA256: d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pasang Blood
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "$BLOOD_URL"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Uji dan build library
+        working-directory: ios/blood-core
+        run: |
+          set -euo pipefail
+          blood --version
+          blood test
+          blood build . --release --target ios-arm64 --emit staticlib --emit-header padcore.h -o libpadcore.a
+          lipo -info libpadcore.a
+          nm -g libpadcore.a 2>/dev/null | grep ' T _pad_frame_len'

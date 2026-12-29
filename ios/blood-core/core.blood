@@ -1,0 +1,18 @@
+/// Inti protokol penerima.
+namespace padcore
+
+/// Panjang frame utuh pertama di `d`; 0 bila datanya belum cukup, -1 bila rusak.
+@export("pad_frame_len")
+fn frame_len(d: [u8]) -> i64 {
+    if d.len() < 4 { return 0 }
+    let n = (d[0].to_u64() << 24) | (d[1].to_u64() << 16) | (d[2].to_u64() << 8) | d[3].to_u64()
+    if n == 0 || n > 33_554_432 { return -1 }
+    if d.len() < 4 + n { return 0 }
+    n.to_i64()
+}
+
+test "panjang frame" {
+    assert frame_len([0, 0, 0, 1, 7]) == 1
+    assert frame_len([0, 0, 0, 2, 7]) == 0
+    assert frame_len([0, 0, 0, 0, 7]) == -1
+}
