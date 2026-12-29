@@ -1,0 +1,156 @@
+/// Who is who over Wi-Fi with our own app. Both ends show a certificate they made themselves, and each
+/// remembers the fingerprint of the other's from the one time a person typed a code (pair.blood).
+namespace ipad_display
+
+const IDENTITY: str = "laptop.pem"
+const KNOWN: str = "ipads"
+/// The port our app takes on Wi-Fi when it is free.
+pub const WIFI_PORT: u16 = 9001
+
+/// A paired iPad: its id on the network, its certificate's SHA-256 in hexadecimal, and its name.
+@derive(std.Eq, std.Show)
+pub struct Known { pub id: str, pub print: str, pub name: str }
+
+/// Reads the paired iPads: one a line, `print id name`.
+pub fn read_known(text: str) -> Vec<Known> {
+    let out: Vec<Known> = []
+    for line in text.split("\n") {
+        let w = line.split(" ")
+        if w.len() < 3 || w[0].len() != 64 { continue }
+        let name: Vec<str> = []
+        for i in 2..w.len() { name.push(w[i].clone()) }
+        out.push(Known { print: w[0].clone(), id: if w[1] == "-" { "" } else { w[1].clone() }, name: std.text.join(name, " ") })
+    }
+    move out
+}
+
+/// One line's worth of someone else's text.
+pub fn one_line(s: str) -> str {
+    let out: Vec<u8> = []
+    for c in std.bytes.of_str(s) { out.push(if c < 32 || c == 127 { ' ' } else { c }) }
+    std.text.from_utf8_lossy(out).trim().clone()
+}
+
+/// An id is hexadecimal; anything else would not survive in the file.
+priv fn plain_id(s: str) -> str {
+    for c in std.bytes.of_str(s) { if c <= 32 || c >= 127 { return "" } }
+    if s.len() > 64 { "" } else { s.clone() }
+}
+
+pub fn write_known(list: Vec<Known>) -> str {
+    let s = ""
+    for k in list {
+        let id = plain_id(k.id)
+        s.push("${k.print} ${if id.is_empty() { "-" } else { id }} ${one_line(k.name)}\n")
+    }
+    s
+}
+
+pub fn known_pads(folder: str) -> Vec<Known> needs { std.sys.Fs } {
+    read_known(std.sys.Fs.read_text("$folder/$KNOWN") catch { _ => { return [] } })
+}
+
+priv fn save_known(folder: str, list: Vec<Known>) needs { Posix, std.sys.Fs } fails { Trouble } {
+    make_parent(folder)
+    if Posix.private_write(cstr(folder), cstr(KNOWN), std.bytes.of_str(write_known(list))) != 1 { fail Trouble.new("cannot write $folder/$KNOWN") }
+}
+
+/// Makes the folders above the one for the keys, which c/tls.c makes itself.
+priv fn make_parent(folder: str) needs { std.sys.Fs } {
+    let at: u64 = 1
+    while at < folder.len() {
+        let cut = folder.find_from("/", at) catch { NotFound { .. } => { break } }
+        std.sys.Fs.create_dir(folder[..cut]) catch { _ => {} }
+        at = cut + 1
+    }
+}
+
+/// Adds an iPad, or renews what is known about it.
+pub fn remember(folder: str, k: Known) needs { Posix, std.sys.Fs } fails { Trouble } {
+    let list: Vec<Known> = []
+    for old in known_pads(folder) {
+        if old.print != k.print && (k.id.is_empty() || old.id != k.id) { list.push(old.clone()) }
+    }
+    list.push(k.clone())
+    save_known(folder, list)?
+}
+
+/// Removes the iPad with this id or fingerprint.
+pub fn drop_known(folder: str, which: str) needs { Posix, std.sys.Fs } fails { Trouble } {
+    let list: Vec<Known> = []
+    for k in known_pads(folder) { if k.id != which && k.print != which { list.push(k.clone()) } }
+    save_known(folder, list)?
+}
+
+pub fn known_id(list: Vec<Known>, id: str) -> bool {
+    for k in list { if !id.is_empty() && k.id == id { return true } }
+    false
+}
+
+/// The one with this fingerprint.
+pub fn known_print(list: Vec<Known>, print: str) -> Option<Known> {
+    for k in list { if k.print == print { return .Some(k.clone()) } }
+    .None
+}
+
+/// Puts this laptop's certificate behind `p` and begins TLS; `shake` carries it on.
+pub fn Pipe.begin_tls(mut p: Pipe, folder: str) needs { Posix, std.sys.Fs } fails { Trouble } {
+    let file = "$folder/$IDENTITY"
+    p.tls = Posix.tls_new(p.fd, cstr(file))
+    if p.tls == 0 {
+        // Only a file that is not there may be made: a broken one is someone's to look at.
+        if !(std.sys.Fs.read_text(file) ?? "").is_empty() { fail Trouble.new("cannot use the key in $file") }
+        make_parent(folder)
+        if Posix.tls_make(cstr(folder), cstr(IDENTITY)) != 1 { fail Trouble.new("cannot write $file") }
+        p.tls = Posix.tls_new(p.fd, cstr(file))
+        if p.tls == 0 { fail Trouble.new("cannot use the key in $file") }
+    }
+}
+
+/// The other end's fingerprint as 32 bytes; empty when there is none.
+pub fn Pipe.print_of(p: Pipe) -> Vec<u8> needs { Posix } {
+    let v = Vec.filled<u8>(32, 0)
+    if Posix.tls_print(p.tls, mut v) != 1 { return [] }
+    move v
+}
+
+/// Connects to our app and finishes the handshake. Whom it reached is for the caller to check, before
+/// anything is sent.
+pub fn open_tls(folder: str, ip: str, port: u16, timeout_ms: u64) -> Pipe needs { Posix, std.sys.Fs } fails { Trouble } {
+    let p = open_tcp(ip, port, timeout_ms.to_i32()) catch {
+        e => { fail Trouble.new("cannot reach the iPad at $ip: ${e.message()}. Is iPad Display open with Wi-Fi on, and is the iPad on the same network?") }
+    }
+    try {
+        p.begin_tls(folder)?
+        let deadline = std.perf.now_ns() + timeout_ms * 1_000_000
+        while true {
+            let r = Posix.tls_shake(p.tls)
+            if r > 0 { break }
+            if r == 0 { fail Trouble.new("the app at $ip:$port refused the encrypted connection") }
+            if std.perf.now_ns() > deadline { fail Trouble.new("the iPad at $ip did not finish the encrypted connection") }
+            let _ = wait_fd(p.fd, POLLIN, 50)
+        }
+    } catch { e => { p.close(); fail e } }
+    move p
+}
+
+/// The paired iPad behind `p`. An iPad that says it is a known one and shows another certificate is an
+/// impostor, or was set up anew; neither is for this program to decide.
+pub fn recognise(p: Pipe, folder: str, id: str) -> Known needs { Posix, std.sys.Fs } fails { Trouble } {
+    let list = known_pads(folder)
+    let print = std.enc.hex_str(p.print_of())
+    if known_print(list, print) is .Some(k) { return k.clone() }
+    if known_id(list, id) { fail Trouble.new("the iPad's identity has changed: if the app was not installed anew, someone else may be posing as it. Forget the iPad here, then pair it again") }
+    fail Trouble.new(NOT_PAIRED)
+}
+
+pub const NOT_PAIRED: str = "the iPad is not paired with this laptop yet: run 'ipad-display pair'"
+pub const FORGOTTEN: str = "the iPad no longer knows this laptop: pair it again with 'ipad-display pair'"
+
+/// Connects to a paired iPad.
+pub fn dial_secure(folder: str, ip: str, port: u16, id: str, timeout_ms: u64) -> Pipe needs { Posix, std.sys.Fs } fails { Trouble } {
+    let p = open_tls(folder, ip, port, timeout_ms)?
+    let k = recognise(p, folder, id) catch { e => { p.close(); fail e } }
+    p.pad = k.id.clone()
+    move p
+}

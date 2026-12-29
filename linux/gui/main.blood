@@ -26,6 +26,8 @@ pub extern service Gui {
     fn stop(child: u64) = "od_gui_stop"
     fn answer(child: u64, @ptr line: [u8]) = "od_gui_answer"
     fn pages(@ptr first: [u8], @ptr second: [u8]) -> u64 = "od_gui_pages"
+    fn code(digits: i32, @ptr name: [u8]) -> u64 = "od_gui_code"
+    fn typed(field: u64, mut text: [u8]) -> i64 = "od_gui_typed"
     fn slider(count: u32, at: u32, @ptr name: [u8]) -> u64 = "od_gui_slider"
     fn slider_at(slider: u64) -> u32 = "od_gui_slider_at"
     fn next(mut ev: Event, mut text: [u8]) -> i64 = "od_gui_next"
@@ -83,6 +85,8 @@ pub extern service Gtk {
     fn margin_bottom(w: u64, px: i32) = "gtk_widget_set_margin_bottom"
     fn margin_start(w: u64, px: i32) = "gtk_widget_set_margin_start"
     fn margin_end(w: u64, px: i32) = "gtk_widget_set_margin_end"
+    fn set_text(e: u64, @ptr s: [u8]) = "gtk_editable_set_text"
+    fn focus(w: u64) -> i32 = "gtk_widget_grab_focus"
     fn group() -> u64 = "adw_preferences_group_new"
     fn group_title(g: u64, @ptr s: [u8]) = "adw_preferences_group_set_title"
     fn group_add(g: u64, child: u64) = "adw_preferences_group_add"
@@ -135,15 +139,29 @@ const ID_TELL: u32 = 12
 /// The control's entry in the tray: on or off, never the answer to a pairing code.
 const ID_FLIP: u32 = 13
 const ID_PACE: u32 = 14
+const ID_TYPED: u32 = 15
+const ID_CODE: u32 = 16
+const ID_OFFER: u32 = 17
 const ID_PAD: u32 = 100
+const ID_UNPAIR: u32 = 200
 /// The kinds of child programs.
 const CHILD_LIST: u32 = 1
 const CHILD_RUN: u32 = 2
 const CHILD_CONTROL: u32 = 3
 const CHILD_FORGET: u32 = 4
+const CHILD_PAIR: u32 = 5
+const CHILD_UNPAIR: u32 = 6
 
 @derive(std.Eq)
-pub struct Pad { pub way: str, pub id: str, pub name: str, pub ip: str }
+pub struct Pad {
+    /// usb, wifi, or new: on Wi-Fi and still to be paired.
+    pub way: str
+    pub id: str
+    pub name: str
+    pub ip: str
+    /// The app on it when that is not ours.
+    pub app: str = ""
+}
 
 @derive(Copy, std.Eq)
 pub enum Phase { Idle, Trying, Live }
@@ -173,7 +191,8 @@ pub fn choice_words(ch: Choice) -> Vec<str> {
 /// The words that choose this iPad. `cable` tells whether one is on the cable too.
 pub fn pad_words(p: Pad, cable: bool) -> Vec<str> {
     // Without --wifi a cable plugged in later takes over by itself.
-    if p.way == "usb" { [] } else if cable { ["--wifi", "--ipad", p.name.clone()] } else { ["--ipad", p.name.clone()] }
+    let which = if p.app.is_empty() && !p.id.is_empty() { p.id.clone() } else { p.name.clone() }
+    if p.way == "usb" { [] } else if cable { ["--wifi", "--ipad", which] } else { ["--ipad", which] }
 }
 
 pub fn save_choice(ch: Choice) -> str { "side=${ch.side}\nquality=${ch.quality}\nroom=${ch.room}\nfingers=${ch.fingers}\nedge=${ch.edge}\nhold=${ch.hold}\npace=${ch.pace}\n" }
@@ -199,15 +218,15 @@ pub fn load_choice(text: str) -> Choice {
     ch
 }
 
-/// The iPads in a `pads` line; `.None` when it is another line.
-pub fn read_pads(line: str) -> Option<Vec<Pad>> {
+/// The iPads in a `pads` line, by default those that are there; `.None` when it is another line.
+pub fn read_pads(line: str, which: str = "list") -> Option<Vec<Pad>> {
     let c = std.json.Cursor.new(line)
     if (c.str_or("ev", "") ?? "") != "pads" { return .None }
     let out: Vec<Pad> = []
-    if (c.opt_field("list") ?? .None) is .Some(l) {
+    if (c.opt_field(which) ?? .None) is .Some(l) {
         let list = l
         while (list.next_elem() ?? .None) is .Some(e) {
-            out.push(Pad { way: e.str_or("way", "") ?? "", id: e.str_or("id", "") ?? "", name: e.str_or("name", "") ?? "", ip: e.str_or("ip", "") ?? "" })
+            out.push(Pad { way: e.str_or("way", "") ?? "", id: e.str_or("id", "") ?? "", name: e.str_or("name", "") ?? "", ip: e.str_or("ip", "") ?? "", app: e.str_or("app", "") ?? "" })
         }
     }
     .Some(move out)
@@ -220,12 +239,24 @@ pub fn reason(why: str) -> str {
     if why.contains("usbmuxd is running but does not answer") { return "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi." }
     if why.contains("sleeping") { return "iPad terkunci. Buka kuncinya untuk melanjutkan." }
     if why.contains("closing") || why.contains("closed the connection") { return "App di iPad ditutup." }
+    if why.contains("not paired with this laptop") { return "iPad ini belum dipasangkan. Tekan Pasangkan." }
+    if why.contains("no longer knows this laptop") { return "iPad sudah melupakan laptop ini. Pasangkan lagi." }
+    if why.contains("identity has changed") { return "Identitas iPad ini berubah. Kalau app-nya baru dipasang ulang, tekan Lupakan lalu pasangkan lagi. Kalau tidak, jangan disambungkan." }
+    if why.contains("another laptop took over") { return "Laptop lain mengambil alih layar iPad." }
+    if why.contains("encrypted connection") { return "Sambungan aman ke iPad gagal. Coba lagi." }
+    if why.contains("cannot use the key") || why.contains("cannot write") { return "Kunci Wi-Fi laptop tidak bisa disimpan atau dibaca: ${brief(why)}" }
+    if why.contains("was paired within") { return "Belum ada iPad yang dipasangkan dalam 3 menit. Coba lagi." }
+    if why.contains("no code was typed") { return "Kodenya belum diketik. Coba lagi." }
     if why.contains("moving to it") { return "Pindah ke kabel." }
-    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka iPad Display dan colok kabel. Lewat Wi-Fi, buka OpenDisplay di jaringan yang sama." }
+    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka iPad Display, lalu colok kabel atau nyalakan Wi-Fi di app-nya, di jaringan yang sama." }
     if why.contains("not on a network") { return "Laptop tidak tersambung ke jaringan." }
     if why.contains("silent for") { return "iPad berhenti menjawab." }
     if why.contains("no encoder works") { return "Encoder video tidak bisa dipakai. Jalankan ipad-display doctor di terminal." }
     brief(why)
+}
+
+priv fn needs_pairing(why: str) -> bool {
+    why.contains("not paired with this laptop") || why.contains("no longer knows this laptop") || why.contains("identity has changed")
 }
 
 /// The start of a reason that has no words of its own here: a window is no place for a whole log.
@@ -248,6 +279,9 @@ pub struct Ui {
     title: u64, subtitle: u64, spinner: u64, main: u64
     pads: u64, rows: Vec<u64>
     stats: u64, fps: u64, delay: u64, mbps: u64
+    /// The field for the iPad's code, its button, and the offer to pair while on the cable.
+    code: u64, send: u64, offer: u64
+    known: u64, known_rows: Vec<u64>
     side: u64, quality: u64, room: u64, fingers: u64
 }
 
@@ -276,6 +310,11 @@ pub struct App {
     /// The window was closed into the tray, so the program stays until told to quit.
     stays: bool
     control: Control
+    /// The words at the top, for coming back to them after pairing.
+    said: (str, str)
+    pair: Pairing
+    /// The iPads paired for Wi-Fi.
+    known: Vec<Pad>
 }
 
 const CSS: str = "
@@ -283,6 +322,7 @@ const CSS: str = "
 .stat { padding: 12px 6px; border-radius: 14px; background: alpha(currentColor, 0.05); }
 .stat-value { font-size: 1.35em; font-weight: 700; font-feature-settings: 'tnum'; }
 .stat-name { font-size: 0.85em; }
+.digits { font-size: 1.8em; font-weight: 700; letter-spacing: 3px; font-feature-settings: 'tnum'; }
 .code { font-size: 2.4em; font-weight: 800; letter-spacing: 4px; font-feature-settings: 'tnum'; }
 .rescue { padding: 14px 16px; border-radius: 14px; background: alpha(@accent_bg_color, 0.12); }
 "
@@ -350,12 +390,24 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     let spinner = Gtk.spinner()
     Gtk.request(spinner, 24, 24)
     Gtk.halign(spinner, CENTER)
+    let code = Gui.code(6, c("Kode 6 angka dari iPad"))
+    Gtk.css(code, c("digits"))
+    Gtk.halign(code, CENTER)
+    Gui.on(code, c("changed"), ID_TYPED)
+    Gui.on(code, c("activate"), ID_CODE)
+    let buttons = Gtk.box(0, 10)
+    Gtk.halign(buttons, CENTER)
+    Gtk.margin_top(buttons, 8)
     let main = Gtk.button(c("Putuskan"))
     Gtk.css(main, c("pill"))
-    Gtk.halign(main, CENTER)
-    Gtk.margin_top(main, 8)
     Gui.on(main, c("clicked"), ID_MAIN)
-    for w in [icon, title, subtitle, spinner, main] { Gtk.append(hero, w) }
+    let send = Gtk.button(c("Pasangkan"))
+    Gtk.css(send, c("pill"))
+    Gtk.css(send, c("suggested-action"))
+    Gui.on(send, c("clicked"), ID_CODE)
+    Gtk.append(buttons, main)
+    Gtk.append(buttons, send)
+    for w in [icon, title, subtitle, spinner, code, buttons] { Gtk.append(hero, w) }
     Gtk.append(page, hero)
 
     let stats = Gtk.box(0, 10)
@@ -365,6 +417,19 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     let mbps = tile("Mbps")
     for w in [fps.0, delay.0, mbps.0] { Gtk.append(stats, w) }
     Gtk.append(page, stats)
+
+    let offer = Gtk.group()
+    let offer_row = Gtk.row()
+    Gtk.row_title(offer_row, c("Bisa tetap jalan tanpa kabel"))
+    Gtk.row_subtitle(offer_row, c("Pasangkan sekali, lalu Wi‑Fi menggantikan saat kabel dicabut."))
+    Gtk.row_prefix(offer_row, Gtk.image(c("network-wireless-symbolic")))
+    let offer_button = Gtk.button(c("Pasangkan"))
+    Gtk.valign(offer_button, CENTER)
+    Gui.on(offer_button, c("clicked"), ID_OFFER)
+    Gtk.row_suffix(offer_row, offer_button)
+    Gtk.group_add(offer, offer_row)
+    Gtk.visible(offer, 0)
+    Gtk.append(page, offer)
 
     let pads = Gtk.group()
     Gtk.group_title(pads, c("iPad"))
@@ -377,6 +442,10 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     let room = combo(settings, "Ukuran tampilan", "", "Lebih luas\nNormal\nLebih besar", ch.room)
     let fingers = combo(settings, "Jari di iPad", "", "Layar sentuh\nSeperti mouse", ch.fingers)
     Gtk.append(page, settings)
+    let known = Gtk.group()
+    Gtk.group_title(known, c("Dipasangkan untuk Wi‑Fi"))
+    Gtk.visible(known, 0)
+    Gtk.append(page, known)
 
     let clamp = Gtk.clamp()
     Gtk.clamp_size(clamp, 440)
@@ -394,6 +463,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     Ui {
         window, overlay, switch, screen: page, control, title, subtitle, spinner, main, pads, rows: [],
         stats, fps: fps.1, delay: delay.1, mbps: mbps.1, side, quality, room, fingers,
+        code, send, offer, known, known_rows: [],
     }
 }
 
@@ -408,10 +478,11 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
         // Names come from the network: they are text, never markup.
         Gtk.row_markup(r, 0)
         Gtk.row_title(r, c(if p.name.is_empty() { "iPad" } else { p.name }))
-        Gtk.row_subtitle(r, c(if cable { "Kabel USB" } else { "Wi-Fi" }))
+        let new = p.way == "new"
+        Gtk.row_subtitle(r, c(if cable { "Kabel USB" } else if new { "Wi-Fi, belum dipasangkan" } else if p.app.is_empty() { "Wi-Fi" } else { "Wi-Fi, lewat ${p.app}" }))
         let icon = Gtk.image(c(if cable { "drive-harddisk-usb-symbolic" } else { "network-wireless-symbolic" }))
         Gtk.row_prefix(r, icon)
-        let b = Gtk.button(c("Sambungkan"))
+        let b = Gtk.button(c(if new { "Pasangkan" } else { "Sambungkan" }))
         Gtk.valign(b, CENTER)
         if i == 0 { Gtk.css(b, c("suggested-action")) }
         Gui.on(b, c("clicked"), ID_PAD + i.to_u32())
@@ -422,7 +493,7 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     if a.list.len() == 0 {
         let r = Gtk.row()
         Gtk.row_title(r, c(if a.listed { "Belum ada iPad" } else { "Mencari iPad…" }))
-        Gtk.row_subtitle(r, c("Buka app iPad Display di iPad, lalu colok kabel. Lewat Wi‑Fi, sementara pakai OpenDisplay."))
+        Gtk.row_subtitle(r, c("Buka app iPad Display di iPad, lalu colok kabel atau nyalakan Wi‑Fi di app-nya."))
         let s = Gtk.spinner()
         Gtk.request(s, 18, 18)
         Gtk.row_prefix(r, s)
@@ -431,22 +502,34 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     }
 }
 
-priv fn App.head(a: App, title: str, subtitle: str) needs { Gtk } {
+/// The words at the top. While pairing they are kept for later.
+pub fn App.head(mut a: App, title: str, subtitle: str) needs { Gtk } {
+    a.said = (title.clone(), subtitle.clone())
+    if a.pair.run == 0 { a.write_head(title, subtitle) }
+}
+
+pub fn App.write_head(a: App, title: str, subtitle: str) needs { Gtk } {
     Gtk.set_label(a.ui.title, c(title))
     Gtk.set_label(a.ui.subtitle, c(subtitle))
     Gtk.visible(a.ui.subtitle, if subtitle.is_empty() { 0 } else { 1 })
 }
 
 /// Shows the parts that belong to the phase.
-priv fn App.enter(mut a: App, phase: Phase) needs { Gtk, Gui } {
+pub fn App.enter(mut a: App, phase: Phase) needs { Gtk, Gui } {
     a.phase = phase
     Gtk.visible(a.ui.spinner, if phase == .Trying { 1 } else { 0 })
     Gtk.visible(a.ui.main, if phase == .Idle { 0 } else { 1 })
     Gtk.set_button(a.ui.main, c(if phase == .Trying { "Batal" } else { "Putuskan" }))
     Gtk.visible(a.ui.stats, if phase == .Live { 1 } else { 0 })
     Gtk.visible(a.ui.pads, if phase == .Idle { 1 } else { 0 })
+    if phase != .Live { Gtk.visible(a.ui.offer, 0) }
+    a.show_known()
     if phase == .Live && a.current is .Some(p) {
         a.last = .Some(p.clone())
+    }
+    if a.pair.run != 0 { a.show_pairing() } else {
+        Gtk.visible(a.ui.code, 0)
+        Gtk.visible(a.ui.send, 0)
     }
     if phase == .Idle {
         a.head("Belum tersambung", if a.failed.is_empty() { "iPad jadi layar kedua laptopmu." } else { a.failed })
@@ -475,6 +558,7 @@ pub fn App.connect(mut a: App, p: Pad) needs { Gtk, Gui } {
     }
     a.next = .None
     a.stopping = false
+    a.stop_pairing()
     if a.scan != 0 { Gui.stop(a.scan) }
     let cable = false
     for q in a.list { if q.way == "usb" { cable = true } }
@@ -518,6 +602,8 @@ priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
             let w = (j.f64_or("width", 0.0) ?? 0.0).to_u32()
             let h = (j.f64_or("height", 0.0) ?? 0.0).to_u32()
             a.head("Tersambung", "$way, $w × $h")
+            a.pair.offered = j.str_or("pair", "") ?? ""
+            Gtk.visible(a.ui.offer, if a.pair.offered.is_empty() || a.pair.run != 0 { 0 } else { 1 })
             for l in [a.ui.fps, a.ui.delay, a.ui.mbps] { Gtk.set_label(l, c("–")) }
         }
         "stats" => {
@@ -528,11 +614,25 @@ priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
             Gtk.set_label(a.ui.delay, c(if delay == 0 { "–" } else { "$delay ms" }))
             Gtk.set_label(a.ui.mbps, c(std.text.fmt_f64_fixed(j.f64_or("mbps", 0.0) ?? 0.0, 1)))
         }
+        "wifi" => {
+            a.pair.offered = ""
+            Gtk.visible(a.ui.offer, 0)
+            a.head("Tersambung", "Kabel USB, dan Wi-Fi siap menggantikan")
+        }
         "reconnecting" => {
             a.enter(.Trying)
             a.head("Menyambungkan lagi…", why)
         }
         "waiting" | "ended" => {
+            if needs_pairing(j.str_or("why", "") ?? "") {
+                if a.current is .Some(p) && p.way != "usb" {
+                    // Nothing to wait for: it takes a person to pair it.
+                    a.failed = move why
+                    Gui.stop(a.run)
+                    return
+                }
+                why = "Colok lagi kabelnya, atau tekan Batal lalu pasangkan iPad untuk Wi-Fi."
+            }
             a.enter(.Trying)
             a.head("Menunggu iPad…", why)
         }
@@ -675,16 +775,26 @@ priv fn rehearse(mut a: App, folder: str) needs { Gtk, Gui, std.sys.Fs } {
     let _ = Gui.picture(a.ui.window, c("$folder/mencari.png"))
     a.list = [
         Pad { way: "usb", id: "1", name: "iPad", ip: "" },
-        Pad { way: "wifi", id: "2", name: "iPad Rumah", ip: "192.168.1.20:9000" },
+        Pad { way: "wifi", id: "2", name: "iPad Rumah", ip: "192.168.1.20:9001" },
+        Pad { way: "new", id: "3", name: "iPad Kantor", ip: "192.168.1.21:9001" },
     ]
     a.show_pads()
+    a.known = [a.list[1].clone()]
+    a.show_known()
     let _ = Gui.picture(a.ui.window, c("$folder/ketemu.png"))
     a.enter(.Trying)
     a.head("Menyambungkan…", "Lewat kabel USB")
     let _ = Gui.picture(a.ui.window, c("$folder/menyambung.png"))
-    a.hear("{\"ev\":\"connected\",\"way\":\"usb\",\"width\":2360,\"height\":1640}")
+    a.hear("{\"ev\":\"connected\",\"way\":\"usb\",\"width\":2360,\"height\":1640,\"pair\":\"3\"}")
     a.hear("{\"ev\":\"stats\",\"fps\":60,\"mbps\":21.4,\"delay\":24,\"held\":0}")
     let _ = Gui.picture(a.ui.window, c("$folder/tersambung.png"))
+    a.enter(.Idle)
+    a.pair.run = 1
+    for step in ["page", "code", "wrong", "code"] {
+        a.hear_pairing("{\"ev\":\"pair\",\"step\":\"$step\",\"name\":\"iPad Kantor\",\"id\":\"3\"}")
+        if step != "wrong" { let _ = Gui.picture(a.ui.window, c("$folder/pasang-$step${if a.pair.wrong.is_empty() { "" } else { "-lagi" }}.png")) }
+    }
+    a.pair.run = 0
     a.enter(.Idle)
     Gtk.page_set(a.ui.switch, 1)
     Gtk.visible(a.ui.screen, 0)
@@ -719,6 +829,8 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
                 run: 0, state: .Off, pad: "", next: false, stopping: false, failed: "", again: false, pace: 0,
                 bin: std.sys.Env.var("IPAD_CONTROL_BIN") ?? "ipad-control", file: "$home/ipad-control/ipad",
             },
+            said: ("", ""), known: [],
+            pair: Pairing { run: 0, step: "", pad: Pad { way: "new", id: "", name: "", ip: "" }, wrong: "", offered: "", done: false },
         }
         a.load_paired()
         a.show_control(.Off)
@@ -743,6 +855,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
                     let line = std.text.from_utf8_lossy(text.view_of()[0..n])
                     if ev.id == CHILD_RUN { a.hear(line) }
                     if ev.id == CHILD_CONTROL { a.hear_control(line) }
+                    if ev.id == CHILD_PAIR { a.hear_pairing(line) }
+                    if ev.id == CHILD_LIST && read_pads(line, "paired") is .Some(paired) {
+                        if paired != a.known {
+                            a.known = paired.clone()
+                            a.show_known()
+                        }
+                    }
                     if ev.id == CHILD_LIST && a.phase == .Idle && read_pads(line) is .Some(found) {
                         if found != a.list || !a.listed {
                             a.listed = true
@@ -752,7 +871,10 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
                     }
                 }
                 EV_EXIT => {
-                    if ev.id == CHILD_FORGET {
+                    if ev.id == CHILD_PAIR { a.pairing_ended() } else if ev.id == CHILD_UNPAIR {
+                        a.failed = ""
+                        if a.phase == .Idle && a.pair.run == 0 { a.head("Belum tersambung", "iPad jadi layar kedua laptopmu.") }
+                    } else if ev.id == CHILD_FORGET {
                         a.load_paired()
                         a.show_control(.Off)
                     } else if ev.id == CHILD_RUN || ev.id == CHILD_CONTROL {
@@ -769,7 +891,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
                     }
                 }
                 EV_SIGNAL => {
-                    if ev.id == ID_MAIN { a.stop() }
+                    if ev.id == ID_MAIN { if a.pair.run != 0 { a.stop_pairing() } else { a.stop() } }
+                    if ev.id == ID_TYPED { a.typing() }
+                    if ev.id == ID_CODE { a.send_code() }
+                    if ev.id == ID_OFFER { a.start_pairing(Pad { way: "new", id: a.pair.offered.clone(), name: "iPad", ip: "" }) }
+                    if ev.id >= ID_UNPAIR && (ev.id - ID_UNPAIR).to_u64() < a.known.len() && a.run == 0 && a.pair.run == 0 {
+                        let _ = Gui.spawn(CHILD_UNPAIR, c("${a.bin}\nforget\n${a.known[(ev.id - ID_UNPAIR).to_u64()].id}"))
+                    }
                     if ev.id == ID_STOP {
                         a.stop()
                         a.stop_control()
@@ -803,8 +931,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
                         a.next = if a.current is .Some(p) { .Some(p.clone()) } else { .None }
                         Gui.stop(a.run)
                     }
-                    if ev.id >= ID_PAD && (ev.id - ID_PAD).to_u64() < a.list.len() && a.run == 0 {
-                        a.connect(a.list[(ev.id - ID_PAD).to_u64()].clone())
+                    if ev.id >= ID_PAD && ev.id < ID_UNPAIR && (ev.id - ID_PAD).to_u64() < a.list.len() && a.run == 0 && a.pair.run == 0 {
+                        let p = a.list[(ev.id - ID_PAD).to_u64()].clone()
+                        if p.way == "new" { a.start_pairing(p) } else { a.connect(p) }
                     }
                 }
                 _ => {}
@@ -812,6 +941,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
         }
         if a.scan != 0 { Gui.stop(a.scan) }
         if a.control.run != 0 { Gui.stop(a.control.run) }
+        if a.pair.run != 0 { Gui.stop(a.pair.run) }
         0
     }
 }

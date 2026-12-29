@@ -3,19 +3,22 @@
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display
 
-const USAGE: str = "ipad-display 0.6.0: use an iPad as a second GNOME screen
+const USAGE: str = "ipad-display 0.7.0: use an iPad as a second GNOME screen
 
-The iPad runs our app iPad Display, over the cable. Over Wi-Fi it needs the app OpenDisplay for now.
+The iPad runs our app iPad Display, over the cable or over Wi-Fi. For Wi-Fi, pair it once.
 
   ipad-display doctor           check this computer, change nothing
   ipad-display list             show the iPads on the cable and on the network
+  ipad-display pair             pair an iPad for Wi-Fi, with the six digits it shows
+  ipad-display forget [NAME]    forget a paired iPad
   ipad-display run [options]    start (Ctrl+C stops it and removes the screen)
 
 options for run:
   --usb               only over the cable
   --wifi              only over the network, even with the cable in
   --ipad NAME         which iPad on the network, by part of its name
-  --host ADDRESS      over the network to this IPv4 address, without looking for it
+  --host ADDRESS      over the network to this IPv4 address, without looking for it;
+                      with :9000 behind it, to the app OpenDisplay
   --fps N             pictures per second (60)
   --refresh N         how often GNOME may redraw the screen (twice --fps)
   --position SIDE     left or right of the other screens (auto: GNOME decides)
@@ -98,11 +101,11 @@ priv fn bus_address() -> str needs { std.sys.Env } {
     std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "unix:path=${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/run/user/1000"}/bus"
 }
 
-/// Splits `address:port`; the app's own port when there is none.
-pub fn host_port(s: str) -> (str, u16) {
-    let cut = s.find(":") catch { NotFound { .. } => { return (s.clone(), APP_PORT) } }
+/// Splits `address:port`; `usual` when there is no port.
+pub fn host_port(s: str, usual: u16) -> (str, u16) {
+    let cut = s.find(":") catch { NotFound { .. } => { return (s.clone(), usual) } }
     let port = std.num.parse_u64(s[cut + 1..]) ?? 0
-    (s[..cut].clone(), if port > 0 && port < 65536 { port.to_u16() } else { APP_PORT })
+    (s[..cut].clone(), if port > 0 && port < 65536 { port.to_u16() } else { usual })
 }
 
 priv fn dial(ip: str, port: u16) -> Pipe needs { Posix } fails { Trouble } {
@@ -114,17 +117,16 @@ priv fn dial(ip: str, port: u16) -> Pipe needs { Posix } fails { Trouble } {
 /// Connects the way the options ask: a given address, else the cable, else the network.
 pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
     if !o.host.is_empty() {
-        let at = host_port(o.host)
+        let at = host_port(o.host, WIFI_PORT)
         if !quiet { say("connecting to ${at.0} over the network") }
-        return dial(at.0, at.1)?
+        // OpenDisplay's port, and nothing else, is spoken to without encryption.
+        return if at.1 == APP_PORT { dial(at.0, at.1)? } else { dial_secure(o.keys, at.0, at.1, "", 4000)? }
     }
     let cable = ""
-    let plugged = false
     if o.via != "wifi" {
         let got = try {
             let devices = usb_devices(o.usbmuxd)?
             if devices.len() == 0 { fail Trouble.new("no iPad on the cable: use a data cable, unlock the iPad and tap Trust") }
-            plugged = true
             if !quiet { say("connecting to the iPad over the cable") }
             usb_connect(o.usbmuxd, devices[0])?
         }
@@ -137,22 +139,40 @@ pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, st
         }
     }
     let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(if cable.is_empty() { e.what } else { "$cable; and ${e.what}" }) } }
-    let .Some(pad) = pick_pad(pads, o.ipad) else {
+    let .Some(pad) = choose_pad(pads, o, known_pads(o.keys)) else {
         let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
-        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open iPad Display and use the cable; for Wi-Fi, open OpenDisplay on the same network, or give the address with --host")
+        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open iPad Display on it, with Wi-Fi on in the app and on the same network, or give the address with --host")
     }
+    if pad.ours && !known_id(known_pads(o.keys), pad.id) { fail Trouble.new(NOT_PAIRED) }
     if !quiet { say("connecting to ${pad.name} (${pad.ip}) over the network${if pads.len() > 1 { "; choose another of the ${pads.len()} with --ipad" } else { "" }}") }
-    let p = dial(pad.ip, pad.port)?
-    // A cable that is in already did not work a moment ago, so only a new one is news.
-    p.watch = o.via == "auto" && !plugged
-    move p
+    if pad.ours { dial_secure(o.keys, pad.ip, pad.port, pad.id, 4000)? } else { dial(pad.ip, pad.port)? }
+}
+
+/// The iPad to use: one asked for, else a paired one, else OpenDisplay's, else one still to be paired.
+/// Who has paired an iPad does not get the unencrypted way without asking for it by name.
+pub fn choose_pad(pads: Vec<Pad>, o: Options, known: Vec<Known>) -> Option<Pad> {
+    let best: Vec<Pad> = []
+    for rank in 0..3 {
+        for p in pads {
+            let mine = if !p.ours { 1 } else if known_id(known, p.id) { 0 } else { 2 }
+            if !p.ours && known.len() > 0 && o.ipad.is_empty() { continue }
+            if mine == rank && (o.same.is_empty() || (p.ours && p.id == o.same)) { best.push(p.clone()) }
+        }
+    }
+    pick_pad(best, o.ipad)
 }
 
 /// Connects and waits for the iPad to introduce itself.
 pub fn greet(o: Options, quiet: bool) -> (Pipe, Hello) needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
     let p = connect(o, quiet)?
     p.set_nonblocking() catch { e => { p.close(); fail Trouble.new("cannot prepare the connection: ${e.message()}") } }
-    let hello = await_hello(mut p) catch { e => { p.close(); fail e } }
+    let hello = await_hello(mut p) catch {
+        e => {
+            if e.what == FORGOTTEN && p.tls != 0 { drop_known(o.keys, std.enc.hex_str(p.print_of()))? }
+            p.close()
+            fail e
+        }
+    }
     (move p, move hello)
 }
 
@@ -190,8 +210,8 @@ priv fn run(move o: Options) needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio
                             why = move reason
                             break
                         }
-                        .Cable => { break }
-                        .Done => { break }
+                        .Taken => { fail Trouble.new("another laptop took over the iPad's screen") }
+                        .Cable(_, _) | .Done => { break }
                     }
                 }
                 p.close()
@@ -258,10 +278,14 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, s
     match move found {
         .Err(e) => say("--   network: ${e.what}"),
         .Ok(pads) => {
-            if pads.len() == 0 { say("--   network: no iPad answered (Wi-Fi needs the app OpenDisplay for now)") }
+            if pads.len() == 0 { say("--   network: no iPad answered (is Wi-Fi on in the app iPad Display?)") }
             for pad in pads {
+                if pad.ours && !known_id(known_pads(o.keys), pad.id) {
+                    say("--   network: ${pad.name} at ${pad.ip} is not paired yet: ipad-display pair")
+                    continue
+                }
                 let r = try {
-                    let p = dial(pad.ip, pad.port)?
+                    let p = if pad.ours { dial_secure(o.keys, pad.ip, pad.port, pad.id, 4000)? } else { dial(pad.ip, pad.port)? }
                     let h = await_hello(mut p) catch { e => { p.close(); fail e } }
                     p.close()
                     move h
@@ -278,7 +302,7 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, s
     }
     if !reached {
         good = false
-        mark(false, "iPad", "open iPad Display on it and use the cable, or OpenDisplay and the same Wi-Fi")
+        mark(false, "iPad", "open iPad Display on it, then use the cable, or pair it for Wi-Fi with 'ipad-display pair'")
     }
     say(if good { "ready: start it with 'ipad-display run'" } else { "not ready: see the FAIL lines above" })
     if good { 0 } else { 1 }
@@ -292,10 +316,13 @@ priv fn about(h: Hello) -> str {
 priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
     while o.events {
         let items: Vec<str> = []
-        for d in usb_devices(o.usbmuxd) ?? [] { items.push("{\"way\":\"usb\",\"id\":${quoted(d.udid)},\"name\":\"iPad\",\"ip\":\"\"}") }
+        for d in usb_devices(o.usbmuxd) ?? [] { items.push("{\"way\":\"usb\",\"id\":${quoted(d.udid)},\"name\":\"iPad\",\"ip\":\"\",\"app\":\"\"}") }
+        let known = known_pads(o.keys)
         // The cable is known at once; the network takes a moment.
-        for p in find_pads("", 1500) ?? [] { items.push("{\"way\":\"wifi\",\"id\":${quoted(p.id)},\"name\":${quoted(p.name)},\"ip\":${quoted("${p.ip}:${p.port}")}}") }
-        if !tell(o, "{\"ev\":\"pads\",\"list\":[${std.text.join(items, ",")}]}") { return 0 }
+        for p in find_pads("", 1500) ?? [] { items.push("{\"way\":\"${if p.ours && !known_id(known, p.id) { "new" } else { "wifi" }}\",\"id\":${quoted(p.id)},\"name\":${quoted(p.name)},\"ip\":${quoted("${p.ip}:${p.port}")},\"app\":\"${if p.ours { "" } else { "OpenDisplay" }}\"}") }
+        let paired: Vec<str> = []
+        for k in known { paired.push("{\"id\":${quoted(k.id)},\"name\":${quoted(k.name)}}") }
+        if !tell(o, "{\"ev\":\"pads\",\"list\":[${std.text.join(items, ",")}],\"paired\":[${std.text.join(paired, ",")}]}") { return 0 }
         std.sys.Clock.sleep(std.time.millis(1500))
     }
     let n: u64 = 0
@@ -305,9 +332,9 @@ priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, st
     }
     for p in find_pads("", 2500) ?? [] {
         n += 1
-        let _ = std.sys.Stdio.write_out_or_broken_pipe("network  ${p.ip}  ${p.name}\n") ?? false
+        let _ = std.sys.Stdio.write_out_or_broken_pipe("network  ${p.ip}  ${p.name}${if !p.ours { "  (OpenDisplay)" } else if known_id(known_pads(o.keys), p.id) { "  (paired)" } else { "  (not paired)" }}\n") ?? false
     }
-    if n == 0 { say("no iPad found: open iPad Display on it and use the cable, or OpenDisplay and the same Wi-Fi") }
+    if n == 0 { say("no iPad found: open iPad Display on it, then use the cable, or the same Wi-Fi with Wi-Fi on in the app") }
     if n == 0 { 1 } else { 0 }
 }
 
@@ -345,17 +372,34 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.F
     let verb = if args.len() > 0 { args[0].clone() } else { "" }
     let rest: Vec<str> = []
     for i in 1..args.len() { rest.push(args[i].clone()) }
+    let keys = "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.config"}/ipad-display/wifi"
     provide { Posix, Stop, Pw, Av, AvField, AvTest } {
         try {
             match verb {
                 "run" => {
                     let o = parse_options(rest)?
+                    o.keys = keys.clone()
                     let watcher = Options { events: o.events }
                     run(move o) catch { e => { let _ = tell(watcher, state_event("failed", e.what)); fail e } }
                     0
                 }
-                "list" => list_pads(parse_options(rest)?),
-                "doctor" => doctor(parse_options(rest)?),
+                "list" | "doctor" | "pair" => {
+                    let o = parse_options(rest)?
+                    o.keys = keys.clone()
+                    match verb {
+                        "list" => list_pads(o),
+                        "doctor" => doctor(o),
+                        _ => {
+                            pair_pad(o) catch { e => { let _ = tell(o, state_event("failed", e.what)); fail e } }
+                            0
+                        }
+                    }
+                }
+                "forget" => {
+                    let o = Options { keys: keys.clone(), ipad: std.text.join(rest, " ") }
+                    forget(o)?
+                    0
+                }
                 "-h" | "--help" | "help" => {
                     say(USAGE)
                     0

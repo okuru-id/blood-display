@@ -1,0 +1,160 @@
+/// A second connection to the same iPad, over Wi-Fi, kept ready while the cable carries the screen. It
+/// never waits for anything, because the picture stream runs in the same thread.
+namespace ipad_display
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Stand { Off, Resting, Looking, Dialing, Shaking, Greeting, Ready }
+
+pub struct Spare {
+    pub stand: Stand
+    /// The iPad on the cable, by the id in its hello.
+    id: str
+    folder: str
+    finder: Finder
+    pub link: Pipe
+    pub hello: Hello
+    /// When the present step is given up, or a rest ends.
+    until: u64
+    heard: u64
+}
+
+pub fn Spare.none() -> Spare {
+    Spare { stand: .Off, id: "", folder: "", finder: Finder.none(), link: Pipe.none(), hello: Hello {}, until: 0, heard: 0 }
+}
+
+/// Gets ready for the iPad `id`, if it is a paired one.
+pub fn Spare.want(mut s: Spare, id: str, folder: str) needs { Posix, std.sys.Fs } {
+    if id == s.id { return }
+    s.drop()
+    s.id = id.clone()
+    s.folder = folder.clone()
+    if known_id(known_pads(folder), id) { s.stand = .Resting } else { s.id = "" }
+    s.until = 0
+}
+
+/// Lets go of the connection; `want` starts again.
+pub fn Spare.drop(mut s: Spare) needs { Posix } {
+    s.finder.close()
+    s.link.close()
+    s.stand = .Off
+    s.id = ""
+}
+
+priv fn Spare.rest(mut s: Spare, now: u64) needs { Posix } {
+    s.finder.close()
+    s.link.close()
+    s.stand = .Resting
+    // An iPad without Wi-Fi need not be asked all the time.
+    s.until = now + 5_000_000_000
+}
+
+/// Hands the ready connection over.
+pub fn Spare.take(mut s: Spare) -> (Pipe, Hello) {
+    let p = Pipe.none()
+    std.mem.swap(mut p, mut s.link)
+    s.stand = .Off
+    s.id = ""
+    (move p, s.hello.clone())
+}
+
+/// Does what can be done now. True when the connection has just become ready.
+pub fn Spare.step(mut s: Spare, now: u64, fingers: str) -> bool needs { Posix, std.sys.Fs, std.sys.Clock } {
+    if s.stand == .Off { return false }
+    if s.stand != .Ready && s.stand != .Resting && now > s.until {
+        s.rest(now)
+        return false
+    }
+    match s.stand {
+        .Resting => {
+            if now < s.until { return false }
+            s.finder = Finder.open() catch { _ => {
+                s.rest(now)
+                return false
+            } }
+            s.stand = .Looking
+            s.until = now + 4_000_000_000
+        }
+        .Looking => {
+            let _ = s.finder.step()
+            for p in s.finder.answers.pads() {
+                if !p.ours || p.id != s.id { continue }
+                s.finder.close()
+                s.link = start_tcp(p.ip, p.port) catch { _ => {
+                    s.rest(now)
+                    return false
+                } }
+                s.stand = .Dialing
+                s.until = now + 4_000_000_000
+                break
+            }
+        }
+        .Dialing => {
+            let r = s.link.tcp_ready()
+            if r == 0 { return false }
+            if r < 0 { s.rest(now); return false }
+            s.link.begin_tls(s.folder) catch { _ => {
+                s.rest(now)
+                return false
+            } }
+            s.stand = .Shaking
+        }
+        .Shaking => {
+            let r = Posix.tls_shake(s.link.tls)
+            if r < 0 { return false }
+            if r == 0 { s.rest(now); return false }
+            // Only this very iPad, and nothing is said before that is certain.
+            let who = try recognise(s.link, s.folder, s.id)
+            match move who {
+                .Ok(k) if k.id == s.id => {
+                    s.link.pad = k.id.clone()
+                    s.stand = .Greeting
+                }
+                _ => { s.drop() }
+            }
+        }
+        .Greeting | .Ready => { return s.listen(now, fingers) }
+        .Off => {}
+    }
+    false
+}
+
+/// Answers the iPad on the waiting connection.
+priv fn Spare.listen(mut s: Spare, now: u64, fingers: str) -> bool needs { Posix, std.sys.Fs, std.sys.Clock } {
+    let was = s.stand
+    let had = s.link.inb.len()
+    let alive = s.link.fill()
+    if s.link.inb.len() > had { s.heard = now }
+    while true {
+        let next = try take_frame(mut s.link.inb)
+        match move next {
+            .Err(_) => { s.rest(now); return false }
+            .Ok(.None) => { break }
+            .Ok(.Some(d)) => match parse_message(d) {
+                .Hello(h) => {
+                    s.hello = h.clone()
+                    if s.stand == .Greeting {
+                        put_json(mut s.link.out, welcome(fingers))
+                        s.stand = .Ready
+                        s.heard = now
+                    }
+                }
+                .Ping(echo) => put_json(mut s.link.out, pong(echo)),
+                .Unpaired | .PairingNeeded { .. } => {
+                    drop_known(s.folder, s.id) catch { _ => {} }
+                    s.drop()
+                    return false
+                }
+                .Gone(_) | .Replaced => { s.rest(now); return false }
+                _ => {}
+            },
+        }
+    }
+    // The iPad asks for a sign of life every second.
+    if !alive || !s.link.flush() || (s.stand == .Ready && now > s.heard + 6_000_000_000) {
+        s.rest(now)
+        return false
+    }
+    was != .Ready && s.stand == .Ready
+}
+
+pub fn pong(echo: str) -> str needs { std.sys.Clock } { "{\"type\":\"pong\",\"t\":$echo,\"mt\":${fixed(wall_ms(), 3)}}" }

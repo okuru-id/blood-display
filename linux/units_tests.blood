@@ -155,8 +155,8 @@ test "cursor messages carry a number only when asked" {
 }
 
 test "addresses and Wi-Fi words" {
-    assert host_port("10.0.0.2") == ("10.0.0.2", 9000)
-    assert host_port("10.0.0.2:9100") == ("10.0.0.2", 9100)
+    assert host_port("10.0.0.2", 9001) == ("10.0.0.2", 9001)
+    assert host_port("10.0.0.2:9100", 9001) == ("10.0.0.2", 9100)
     assert wifi_words(2437, 80, 72).contains("2.4 GHz") && wifi_words(5180, 70, 866).contains("866 Mbps")
 }
 
@@ -218,4 +218,71 @@ test "input messages" {
     assert parse_message("{\"type\":\"click\",\"button\":\"right\",\"x\":0.5,\"y\":1}") == .RightClick { x: 0.5, y: 1.0 }
     assert parse_message("{\"type\":\"scroll\",\"dx\":0,\"dy\":0,\"phase\":\"ended\"}") == .Scroll { dx: 0.0, dy: 0.0, ended: true }
     assert welcome("touch").contains("[\"multitouch\",\"rightClick\",\"keys\"]") && welcome("mouse").contains("[\"rightClick\",\"keys\"]")
+}
+
+test "the code is proved the way the app expects" {
+    provide { Posix } {
+        let laptop = Vec.filled<u8>(32, 17)
+        let pad = Vec.filled<u8>(32, 34)
+        let nonce = Vec.filled<u8>(32, 51)
+        let code: u64 = 123456
+        assert code_bit(code, 0) == 0 && code_bit(code, 6) == 1 && code_bit(code, 19) == 0
+        assert commitment('L', 0, 0, laptop, pad, nonce) == "d1f1bfb2701aa6a3de01c207b83267ca049c5c990018813222f31f3b7ecb5377"
+        assert commitment('P', 0, 0, laptop, pad, nonce) == "02e750726c98e365d7c82831e0a33672c5f7f35af7abc67a4bc39886d0c1e96c"
+        assert commitment('L', 6, 1, laptop, pad, nonce) == "4d854d56e5094913df17f3d872351244996468e2a5086258b4d52afb72f97341"
+        assert commitment('P', 19, 0, laptop, pad, nonce) == "1ecc29afe4e7400d696cb8d1c5771dcfc73559f01081d160ed96a931eacc5027"
+    }
+}
+
+test "a code is six digits" {
+    assert read_code("004210") == .Some(4210) && read_code(" 123 456\r") == .Some(123456)
+    assert read_code("12345") == .None && read_code("1234567") == .None && read_code("12a456") == .None && read_code("") == .None
+}
+
+test "paired iPads survive being stored" {
+    let print = std.text.join(Vec.filled<str>(64, "a"), "")
+    let list: Vec<Known> = [Known { id: "ab12", print: print.clone(), name: "iPad Kerja 2" }, Known { id: "", print: print.clone(), name: "x\ny" }]
+    let back = read_known(write_known(list))
+    assert back.len() == 2 && back[0] == list[0] && back[1].id == "" && back[1].name == "x y"
+    assert read_known("nonsense\nzz ab name\n").len() == 0
+    assert known_id(back, "ab12") && !known_id(back, "") && !known_id(back, "ab1")
+    assert known_print(back, print) is .Some(_) && known_print(back, "") is .None
+}
+
+priv fn first(pads: Vec<Pad>, known: Vec<Known>, o: Options) -> str {
+    if choose_pad(pads, o, known) is .Some(p) { p.name.clone() } else { "" }
+}
+
+test "a paired iPad comes first" {
+    let pads: Vec<Pad> = [
+        Pad { name: "Baru", ip: "10.0.0.1", port: 9001, id: "aa", ours: true },
+        Pad { name: "Lain", ip: "10.0.0.2", port: 9000, id: "bb", ours: false },
+        Pad { name: "Kenal", ip: "10.0.0.3", port: 9001, id: "cc", ours: true },
+    ]
+    let known: Vec<Known> = [Known { id: "cc", print: "", name: "Kenal" }]
+    assert first(pads, known, Options {}) == "Kenal" && first(pads, known, Options { ipad: "lain" }) == "Lain" && first(pads, known, Options { ipad: "aa" }) == "Baru"
+    // Nothing unencrypted by surprise once there is a paired iPad.
+    assert first([pads[1].clone()], known, Options {}) == "" && first([pads[1].clone()], [], Options {}) == "Lain"
+    // Coming back means coming back to the same one.
+    assert first(pads, known, Options { same: "cc" }) == "Kenal" && first(pads, known, Options { same: "dd" }) == ""
+}
+
+test "messages of our app on Wi-Fi" {
+    let h = parse_message("{\"type\":\"hello\",\"pixelsWide\":2360,\"pixelsHigh\":1640,\"id\":\"ab\",\"cursorPort\":5000,\"cursorKey\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=\"}")
+    assert h is .Hello(x) && x.id == "ab" && x.cursor_port == 5000 && x.cursor_key.len() == 32 && x.cursor_key[31] == 31
+    assert parse_message("{\"type\":\"pairingNeeded\",\"open\":true}") == .PairingNeeded { open: true }
+    assert parse_message("{\"type\":\"pairingNeeded\"}") == .PairingNeeded { open: false }
+    assert parse_message("{\"type\":\"pairCommit\",\"i\":3,\"c\":\"ff\"}") == .PairCommit { i: 3, c: "ff" }
+    assert parse_message("{\"type\":\"pairOpen\",\"n\":\"ff\"}") == .PairOpen { i: 65536, n: "ff" }
+    assert parse_message("{\"type\":\"replaced\"}") == .Replaced && parse_message("{\"type\":\"unpaired\"}") == .Unpaired
+}
+
+test "cursor datagrams are sealed" {
+    provide { Posix } {
+        let key: Vec<u8> = []
+        for i in 0..32u8 { key.push(i) }
+        let d = sealed(key, 7, "{\"type\":\"cursor\"}") ?? std.bytes.Bytes.new()
+        assert std.enc.hex_str(d.view_of()) == "00000000000000075364613a3ee608644e0ece82a4e0a10e49f34f1ff722433293d5bf32ff73c05785"
+        assert sealed([1, 2], 1, "x") is .None
+    }
 }

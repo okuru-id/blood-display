@@ -1,0 +1,162 @@
+/// Pairing an iPad for Wi-Fi: `ipad-display pair` does it, and this asks for the code that the iPad shows.
+namespace ipad_display_gui
+
+pub struct Pairing {
+    /// The running command; 0 = none.
+    run: u64
+    /// How far it is: search, page, code, or checking.
+    step: str
+    pad: Pad
+    /// Why the code is asked for once more.
+    wrong: str
+    /// The iPad on the cable that could be paired, by its id.
+    offered: str
+    done: bool
+}
+
+pub fn App.start_pairing(mut a: App, p: Pad) needs { Gtk, Gui } {
+    if a.pair.run != 0 { return }
+    let words: Vec<str> = [a.bin.clone(), "pair", "--events"]
+    if !p.id.is_empty() { words.push("--ipad"); words.push(p.id.clone()) }
+    a.failed = ""
+    a.pair.pad = p.clone()
+    a.pair.wrong = ""
+    a.pair.done = false
+    a.pair.step = "search"
+    a.pair.run = Gui.spawn(CHILD_PAIR, c(std.text.join(words, "\n")))
+    if a.pair.run != 0 { a.show_pairing() }
+}
+
+/// Six digits, or nothing.
+pub fn six_digits(s: str) -> str {
+    let v: Vec<u8> = []
+    for b in std.bytes.of_str(s) {
+        if b == ' ' { continue }
+        if b < '0' || b > '9' { return "" }
+        v.push(b)
+    }
+    if v.len() == 6 { std.text.from_utf8_lossy(v) } else { "" }
+}
+
+priv fn App.typed_code(a: App) -> str needs { Gui } {
+    let v = Vec.filled<u8>(64, 0)
+    let n = Gui.typed(a.ui.code, mut v).to_u64()
+    six_digits(std.text.from_utf8_lossy(v.view_of()[0..n]))
+}
+
+pub fn App.typing(a: App) needs { Gtk, Gui } { Gtk.sensitive(a.ui.send, if a.typed_code().is_empty() { 0 } else { 1 }) }
+
+pub fn App.send_code(mut a: App) needs { Gtk, Gui } {
+    let code = a.typed_code()
+    if a.pair.step != "code" || code.is_empty() { return }
+    Gui.answer(a.pair.run, c("$code\n"))
+    a.pair.step = "checking"
+    a.show_pairing()
+}
+
+/// Shows how far the pairing is, over whatever else the page tells.
+pub fn App.show_pairing(mut a: App) needs { Gtk, Gui } {
+    let step = a.pair.step.clone()
+    let name = if a.pair.pad.name.is_empty() { "iPad" } else { a.pair.pad.name.clone() }
+    let code = step == "code"
+    let (title, text) = match step {
+        "page" => ("Buka halaman kode di iPad", "Di app iPad Display pada $name, ketuk Pasangkan laptop."),
+        "code" => ("Ketik kode dari iPad", if a.pair.wrong.is_empty() { "Kode 6 angka tampil di $name." } else { a.pair.wrong.clone() }),
+        "checking" => ("Memeriksa kode…", ""),
+        _ => ("Mencari iPad…", "Buka iPad Display di iPad dan nyalakan Wi-Fi di app-nya, di jaringan yang sama."),
+    }
+    a.write_head(title, text)
+    Gtk.visible(a.ui.code, if code { 1 } else { 0 })
+    Gtk.visible(a.ui.send, if code { 1 } else { 0 })
+    Gtk.visible(a.ui.spinner, if code { 0 } else { 1 })
+    Gtk.visible(a.ui.pads, 0)
+    Gtk.visible(a.ui.offer, 0)
+    Gtk.visible(a.ui.stats, 0)
+    Gtk.visible(a.ui.main, 1)
+    Gtk.set_button(a.ui.main, c("Batal"))
+    a.show_known()
+}
+
+/// One line from `ipad-display pair`.
+pub fn App.hear_pairing(mut a: App, line: str) needs { Gtk, Gui } {
+    if a.pair.run == 0 { return }
+    let j = std.json.Cursor.new(line)
+    if (j.str_or("ev", "") ?? "") == "failed" {
+        a.failed = reason(j.str_or("why", "") ?? "")
+        return
+    }
+    let step = j.str_or("step", "") ?? ""
+    let name = j.str_or("name", "") ?? ""
+    if !name.is_empty() { a.pair.pad.name = name }
+    match step {
+        "wrong" => a.pair.wrong = "Kode tidak cocok. Ketik kode baru yang tampil di iPad.",
+        "used" => a.pair.wrong = "Kode itu sudah dipakai. Ketik kode baru yang tampil di iPad.",
+        "paired" => {
+            a.pair.done = true
+            a.pair.pad.way = "wifi"
+            a.pair.pad.id = j.str_or("id", "") ?? ""
+        }
+        _ => {
+            a.pair.step = move step
+            a.show_pairing()
+            if a.pair.step == "code" {
+                Gtk.set_text(a.ui.code, c(""))
+                Gtk.sensitive(a.ui.send, 0)
+                let _ = Gtk.focus(a.ui.code)
+            }
+        }
+    }
+}
+
+pub fn App.stop_pairing(mut a: App) needs { Gtk, Gui } {
+    if a.pair.run == 0 { return }
+    Gui.stop(a.pair.run)
+    a.pair.run = 0
+    a.back_to_work()
+}
+
+/// The page as it was before.
+priv fn App.back_to_work(mut a: App) needs { Gtk, Gui } {
+    let said = a.said.clone()
+    let phase = a.phase
+    a.enter(phase)
+    if a.phase != .Idle {
+        a.head(said.0, said.1)
+        Gtk.visible(a.ui.offer, if a.phase == .Live && !a.pair.offered.is_empty() { 1 } else { 0 })
+    }
+}
+
+/// The command has ended: paired, given up, or stopped here.
+pub fn App.pairing_ended(mut a: App) needs { Gtk, Gui } {
+    if a.pair.run == 0 { return }
+    a.pair.run = 0
+    if a.pair.done { a.pair.offered = "" }
+    a.back_to_work()
+    if a.phase == .Idle {
+        // Pairing was the way there; the screen is what was wanted.
+        if a.pair.done { a.connect(a.pair.pad.clone()) }
+    } else {
+        Gtk.hide_toasts(a.ui.overlay)
+        Gtk.show_toast(a.ui.overlay, Gtk.toast(c(if a.pair.done { "Sudah dipasangkan. Kabel boleh dicabut." } else if a.failed.is_empty() { "Belum dipasangkan." } else { a.failed })))
+        a.failed = ""
+    }
+}
+
+/// The iPads paired for Wi-Fi, each with a way to forget it.
+pub fn App.show_known(mut a: App) needs { Gtk, Gui } {
+    for r in a.ui.known_rows { Gtk.group_remove(a.ui.known, r) }
+    a.ui.known_rows = []
+    for i in 0..std.num.min(a.known.len(), 50) {
+        let r = Gtk.row()
+        Gtk.row_markup(r, 0)
+        Gtk.row_title(r, c(if a.known[i].name.is_empty() { "iPad" } else { a.known[i].name }))
+        let b = Gtk.button(c("Lupakan"))
+        Gtk.valign(b, CENTER)
+        Gtk.sensitive(b, if a.run == 0 && a.pair.run == 0 { 1 } else { 0 })
+        Gui.on(b, c("clicked"), ID_UNPAIR + i.to_u32())
+        Gtk.row_suffix(r, b)
+        Gtk.group_add(a.ui.known, r)
+        a.ui.known_rows.push(r)
+    }
+    Gtk.visible(a.ui.known, if a.known.len() == 0 { 0 } else { 1 })
+}

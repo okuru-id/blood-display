@@ -3,10 +3,10 @@
 Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
 
 - **Layar tambahan**: iPad jadi layar kedua, lengkap dengan sentuhan dan keyboard iPad, dengan app **iPad Display** kita (folder `ios/`)
-  di iPad. Untuk sementara app itu hanya lewat kabel; lewat Wi-Fi pakai app OpenDisplay.
+  di iPad, lewat kabel atau Wi-Fi.
 - **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
 
-Programnya ditulis dalam Blood. Versi 0.6.0, eksperimen.
+Programnya ditulis dalam Blood. Versi 0.7.0, eksperimen.
 
 Bedanya layar tambahan ini dengan `od-sender`:
 
@@ -21,7 +21,7 @@ Bedanya layar tambahan ini dengan `od-sender`:
 Untuk Ubuntu 26.04 dengan GNOME (Wayland):
 
 ```sh
-sudo apt install ./ipad-display_0.6.0_amd64.deb
+sudo apt install ./ipad-display_0.7.0_amd64.deb
 ```
 
 Paket ini menggantikan paket `ipad-control`; iPad yang sudah dipasangkan tetap terpasang.
@@ -76,21 +76,37 @@ Dari terminal: `ipad-control check`, `run`, dan `forget`; lihat `man ipad-contro
 
 ## Kabel atau Wi-Fi
 
-`run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad di jaringan (Bonjour).
-Kabel yang dicolok di tengah sesi Wi-Fi langsung dipakai, tanpa memindahkan jendela.
+Lewat Wi-Fi iPad perlu dipasangkan sekali. Nyalakan Wi-Fi di app iPad Display, tekan **Pasangkan** di jendela, ketuk **Pasangkan
+laptop** di iPad, lalu ketik kode 6 angka yang tampil di sana. Dari terminal: `ipad-display pair`. Melupakan iPad: **Lupakan** di
+jendela, atau `ipad-display forget`.
+
+`run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad yang sudah dipasangkan (Bonjour). Selama memakai
+kabel, sambungan Wi-Fi ke iPad yang sama disiapkan di belakang. Jadi kabel boleh dicabut di tengah pemakaian: gambar pindah ke
+Wi-Fi, dan pindah balik saat kabel dicolok lagi, tanpa memindahkan jendela.
 
 | Pilihan | Artinya |
 |---|---|
 | `--usb` | hanya kabel |
 | `--wifi` | hanya jaringan, walau kabel terpasang |
 | `--ipad NAMA` | iPad yang mana, kalau ada beberapa |
-| `--host ALAMAT` | alamat IPv4 iPad, tanpa mencari; perlu kalau jaringan memblokir Bonjour |
+| `--host ALAMAT` | alamat IPv4 iPad, tanpa mencari; perlu kalau jaringan memblokir Bonjour. Dengan `:9000` di belakangnya, ke app OpenDisplay |
 
 `ipad-display list` menampilkan iPad yang ketemu. Laptop dan iPad harus di jaringan yang sama, dan iPad
-harus mengizinkan OpenDisplay di Settings > Privacy & Security > Local Network.
+harus mengizinkan iPad Display di Settings > Privacy & Security > Local Network.
 
-**Stream-nya tidak terenkripsi.** Siapa pun di jaringan yang sama bisa melihat gambarnya, jadi pakai Wi-Fi hanya
-di jaringan yang kamu percaya.
+### Keamanan di Wi-Fi
+
+- Semuanya lewat TLS 1.3 (OpenSSL). Laptop dan iPad masing-masing punya sertifikat buatan sendiri dan hanya mengenali sidik
+  (SHA-256) sertifikat yang dipasangkan. Letak kursor lewat UDP disandi sendiri, dengan kunci baru di tiap sambungan.
+- Kode 6 angka dibuktikan bit demi bit seperti *passkey entry* di Bluetooth LE, dan mengikat kedua sertifikat. Orang di tengah
+  tidak bisa menirunya atau menebaknya belakangan; tiap kode hanya untuk satu percobaan.
+- Kunci laptop dan daftar iPad ada di `~/.config/ipad-display/wifi`, yang hanya bisa dibaca olehmu. Program lain yang berjalan
+  sebagai penggunamu tetap bisa membacanya, sama seperti kunci SSH.
+- iPad yang mengaku sudah dikenal tapi sertifikatnya lain ditolak, sampai kamu melupakannya lalu memasangkannya lagi.
+- Kabel tidak disandi.
+
+App OpenDisplay di iPad masih bisa dipakai lewat Wi-Fi, tapi **sambungannya tidak terenkripsi**: siapa pun di jaringan yang sama bisa
+melihat gambarnya. Kalau sudah ada iPad yang dipasangkan, OpenDisplay hanya dipakai kalau kamu memilihnya sendiri.
 
 ## Membaca baris waktu
 
@@ -138,7 +154,7 @@ Baris `ipad:` berasal dari app di iPad; `e2e50` adalah jeda dari layar sampai ta
 Butuh Blood 0.0.26 (versinya dikunci di `package.blood`) dan:
 
 ```sh
-sudo apt install -y clang lld libpipewire-0.3-dev libavcodec-dev libavutil-dev libswscale-dev libadwaita-1-dev libei-dev
+sudo apt install -y clang lld libpipewire-0.3-dev libavcodec-dev libavutil-dev libswscale-dev libssl-dev libadwaita-1-dev libei-dev
 blood test
 blood build --release -o ipad-display
 (cd gui && blood test && blood build --release -o ipad-display-gui)
@@ -157,6 +173,9 @@ packaging/build-deb.sh        # butuh dpkg-dev
 | `c/stop.c` | sinyal berhenti sebagai pertanyaan, supaya semua tombol sempat dilepas |
 | `usbmux.blood` | kabel |
 | `discover.blood` | mencari iPad di jaringan (mDNS) |
+| `secure.blood`, `pair.blood` | iPad mana yang dikenal, dan pemasangan dengan kode 6 angka |
+| `spare.blood` | sambungan Wi-Fi yang disiapkan selama memakai kabel |
+| `c/tls.c` | shim C: TLS, sertifikat, dan sandi dari OpenSSL |
 | `net.blood` | bitrate yang mengikuti jaringan, kursor UDP, info Wi-Fi |
 | `dbus.blood`, `mutter.blood` | klien D-Bus dan layar virtual GNOME |
 | `encoder.blood`, `capture.blood`, `sys.blood` | FFmpeg, PipeWire, dan libc lewat FFI |
@@ -177,11 +196,13 @@ Di Ubuntu 26.04 dengan GNOME Shell 50.1 tanpa layar dan iPad tiruan: gambar, war
 mencari iPad di jaringan kedua, jaringan dibatasi 12 Mbps, UDP yang tidak pernah dijawab, sambungan putus lalu kembali,
 pindah dari jaringan ke kabel, pasang dan hapus paket, jendela aplikasi, letak layar kiri dan kanan, dan ikon tray. Masukan dari
 iPad: beberapa jari, cubit, scroll, klik kanan, dan tombol sampai ke aplikasi GTK, 1.700 pesan acak tidak menjatuhkan GNOME, dan
-semuanya dilepas saat sambungan putus atau program dihentikan. Untuk
+semuanya dilepas saat sambungan putus atau program dihentikan. Wi-Fi dengan app kita: pemasangan lewat jendela dan terminal, kode
+salah, iPad yang berbohong, orang di tengah, sertifikat yang berganti, dilupakan dari kedua sisi, laptop lain yang mengambil alih,
+serta kabel dicabut dan dicolok lagi (gambar berhenti 30 sampai 60 ms) atau diam tanpa putus. Untuk
 Kendali iPad, dengan BlueZ tiruan: pairing lewat jendela, menyeberang dan kembali, Super+Shift+Esc, iPad hilang, Bluetooth mati,
 program macet atau mati, jendela mati, dan pindah antar mode.
 
-Belum: sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
+Belum: Wi-Fi dengan app iPad Display sungguhan, sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
 dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi melambat.
 
 ## Lisensi
