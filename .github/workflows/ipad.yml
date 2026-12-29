@@ -18,8 +18,8 @@ concurrency:
 jobs:
   ipa:
     # Di repo privat menit macOS memotong jatah, jadi build hanya jalan di repo publik.
-    if: ${{ !github.event.repository.private }}
-    runs-on: macos-26
+    if: false
+    runs-on: macos-15
     timeout-minutes: 30
     defaults:
       run:
@@ -69,7 +69,7 @@ jobs:
   uji:
     # App dijalankan di simulator iPad, dan skrip Python berperan sebagai laptop.
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     defaults:
       run:
