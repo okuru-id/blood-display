@@ -1,6 +1,5 @@
 name: blood
-# Membuat app iPad tanpa tanda tangan. Tidak ada kunci atau akun Apple di sini:
-# tanda tangan terjadi di laptop, lewat ios/scripts/pasang.sh.
+# Percobaan: apakah inti protokol dalam Blood bisa jadi library untuk iPad. Belum dipakai app.
 on:
   workflow_dispatch:
   push:
@@ -11,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ipad-${{ github.ref }}
+  group: blood-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,7 +19,6 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: macos-26
     timeout-minutes: 20
-    continue-on-error: true
     env:
       BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz
       BLOOD_SHA256: d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
