@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Unduh build terakhir, tanda tangani di laptop ini, lalu pasang ke iPad lewat kabel.
-# Pakai: scripts/pasang.sh FOLDER_KUNCI
+# Pakai: scripts/pasang.sh FOLDER_KUNCI [NOMOR_BUILD]
+# Tanpa nomor, dipakai build terakhir yang lulus uji.
 # Folder berisi satu .mobileprovision, ditambah .key dengan sertifikat pasangannya (.cer atau
 # .pem), atau satu .p12. Kalau dua-duanya ada, .key dipakai karena tidak perlu password.
 set -euo pipefail
@@ -51,7 +52,8 @@ if ! p12_dari_key; then
     cek_password || cek_password -legacy || { echo "Password salah untuk $(basename "$sign_p12")." >&2; exit 1; }
 fi
 
-run=$(gh run list --repo "$repo" --workflow ipad.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+run=${2:-}
+[ -n "$run" ] || run=$(gh run list --repo "$repo" --workflow ipad.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
 [ -n "$run" ] || { echo "Belum ada build yang berhasil di $repo" >&2; exit 1; }
 
 echo "Mengunduh build $run"
