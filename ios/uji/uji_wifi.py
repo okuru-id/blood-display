@@ -89,7 +89,10 @@ x.config(W, H)
 time.sleep(0.7)
 check("layar dari laptop asing tidak diterima", x.closed is not None and not x.all("hello"), x.got)
 x = wifi_laptop(stranger)
-x.s.sendall(struct.pack(">I", 100000) + b"\0" * 100000)
+try:
+    x.s.sendall(struct.pack(">I", 100000) + b"\0" * 100000)
+except OSError:
+    pass  # sudah diputus sebelum semuanya terkirim
 time.sleep(0.7)
 check("pesan besar dari laptop asing diputus", x.closed is not None)
 x = wifi_laptop(stranger)
