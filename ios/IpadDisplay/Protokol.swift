@@ -7,6 +7,8 @@ struct CursorSpot {
     var visible = false
     /// Nomor urut; 0 berarti tidak dinomori.
     var sequence: UInt64 = 0
+    /// Sambungan asalnya. Nomor urut hanya bisa dibandingkan di sambungan yang sama.
+    var source: ObjectIdentifier?
 }
 
 /// Gambar penunjuk mouse. Ukuran dan titik tunjuknya juga berupa bagian, bukan piksel.
@@ -29,6 +31,10 @@ enum LaptopMessage {
     case cursorPicture(CursorPicture)
     /// Jawaban ping: jam iPad yang dulu dikirim, dan jam laptop saat menjawab, keduanya ms.
     case pong(sent: Double, laptop: Double)
+    /// Pemasangan laptop lewat Wi-Fi: `pairStart` dan lanjutannya.
+    case pairing(kind: String, round: Int?, value: Data?, name: String)
+    /// Laptop dihapus dari daftar atas permintaannya sendiri.
+    case unpair
     case other(String)
 }
 
@@ -80,6 +86,12 @@ enum Wire {
         case "pong":
             guard let sent = number(message["t"]), let laptop = number(message["mt"]) else { return .other(kind) }
             return .pong(sent: sent, laptop: laptop)
+        case "pairStart", "pairCommit", "pairOpen", "pairDone", "pairFailed":
+            let value = (message["c"] ?? message["n"]) as? String
+            return .pairing(kind: kind, round: number(message["i"]).flatMap { Int(exactly: $0) },
+                            value: value.flatMap(Data.init(hex:)), name: message["name"] as? String ?? "")
+        case "unpair":
+            return .unpair
         default:
             return .other(kind)
         }

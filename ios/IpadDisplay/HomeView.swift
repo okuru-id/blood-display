@@ -24,8 +24,9 @@ struct HomeView: View {
                 } header: {
                     Text("Laptop")
                 } footer: {
-                    Text("Sambungan hanya lewat kabel. Untuk berhenti, tekan Putuskan di laptop.")
+                    Text("Untuk berhenti, tekan Putuskan di laptop.")
                 }
+                WifiSection()
                 Section("Panel") {
                     LabeledContent("Ukuran jendela", value: "\(Int(panel.pixels.width)) x \(Int(panel.pixels.height)) piksel")
                     LabeledContent("Skala", value: String(format: "%.1f", panel.scale))
@@ -68,7 +69,7 @@ struct HomeView: View {
         case .starting, .playing:
             Label("Menyiapkan sambungan", systemImage: "hourglass")
         case .waiting:
-            Label("Siap. Colok kabel, lalu tekan Sambungkan di iPad Display pada laptop.", systemImage: "cable.connector")
+            Label(stream.wifiOn ? "Siap. Tekan Sambungkan di iPad Display pada laptop." : "Siap. Colok kabel, lalu tekan Sambungkan di iPad Display pada laptop.", systemImage: "cable.connector")
         case let .blocked(why):
             Label(why, systemImage: "exclamationmark.triangle")
         }

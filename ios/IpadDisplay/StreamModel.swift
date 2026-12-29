@@ -15,6 +15,18 @@ final class StreamModel: ObservableObject {
     @Published private(set) var report: StreamStats.Report?
     /// Sambungan baru saja putus, dan gambar terakhir masih ditahan.
     @Published private(set) var isInterrupted = false
+    @Published private(set) var wifiTrouble: String?
+    @Published private(set) var laptops: [PairedLaptops.Laptop] = []
+    /// Kode yang sedang ditampilkan, selama halaman pemasangan terbuka.
+    @Published private(set) var pairingCode: String?
+    @Published var wifiOn = UserDefaults.standard.bool(forKey: "wifi") {
+        didSet {
+            guard wifiOn != oldValue else { return }
+            UserDefaults.standard.set(wifiOn, forKey: "wifi")
+            wifiTrouble = nil
+            server.setWifi(wifiOn)
+        }
+    }
 
     let screen: ScreenView
 
@@ -46,6 +58,28 @@ final class StreamModel: ObservableObject {
         server.onEvent = { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
+        laptops = server.laptops.all
+        server.laptops.onChange = { [weak self] list in DispatchQueue.main.async { self?.laptops = list } }
+        server.desk.onChange = { [weak self] code in DispatchQueue.main.async { self?.pairingCode = code } }
+        #if targetEnvironment(simulator)
+        let test = ProcessInfo.processInfo.environment
+        if let code = test["UJI_KODE"].flatMap({ Int($0) }) {
+            server.desk.fixedCode = code
+            wifiOn = true
+            if test["UJI_PASANGKAN"] == "1" { server.desk.open() }
+        }
+        #endif
+        server.setWifi(wifiOn)
+    }
+
+    func openPairing() { server.desk.open() }
+    func closePairing() { server.desk.close() }
+    /// Halamannya tertutup sendiri kalau waktunya habis.
+    func checkPairing() { server.desk.tick() }
+
+    func forget(_ laptop: PairedLaptops.Laptop) {
+        log.add("laptop dihapus dari daftar Wi-Fi: \(laptop.name)")
+        server.forget(laptop)
     }
 
     var isPlaying: Bool {
@@ -123,6 +157,14 @@ final class StreamModel: ObservableObject {
             // Sesudah app ke belakang layar, semuanya sudah dibereskan.
             guard active, isPlaying else { return }
             holdLastPicture()
+        case let .wifi(.ready(port)):
+            wifiTrouble = nil
+            log.add("Wi-Fi siap di port \(port)")
+        case let .wifi(.trouble(why)):
+            if wifiTrouble != why { log.add(why) }
+            wifiTrouble = why
+        case let .paired(name):
+            log.add("laptop dipasangkan: \(name)")
         case let .note(text):
             log.add(text)
         case let .report(report):
@@ -167,7 +209,7 @@ final class PointerFeed {
     func put(_ spot: CursorSpot, draw: @escaping (CursorSpot) -> Void) {
         let schedule = lock.withLock { () -> Bool in
             // Letak yang disusul letak lebih baru sudah tidak berguna.
-            if spot.sequence != 0 && spot.sequence <= latest.sequence { return false }
+            if spot.sequence != 0 && spot.source == latest.source && spot.sequence <= latest.sequence { return false }
             latest = spot
             defer { waiting = true }
             return !waiting

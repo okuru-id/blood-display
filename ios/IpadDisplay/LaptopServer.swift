@@ -4,8 +4,8 @@ import Foundation
 
 /// Menunggu laptop di port yang dicari pengirim Linux, dan memutar sambungan yang mengirim gambar.
 ///
-/// Hanya mendengarkan di 127.0.0.1. Kabel USB sampai ke app lewat alamat itu, sedangkan perangkat
-/// lain di Wi-Fi tidak bisa.
+/// Kabel USB sampai ke app lewat 127.0.0.1, dan perangkat lain di jaringan tidak bisa ke sana. Wi-Fi
+/// punya pintunya sendiri: selalu bersandi, dan laptop yang belum dipasangkan tidak dilayani.
 final class LaptopServer {
     struct Panel: Equatable {
         var width = 0
@@ -21,6 +21,8 @@ final class LaptopServer {
         case stopped(String)
         case note(String)
         case report(StreamStats.Report)
+        case wifi(WifiListener.Event)
+        case paired(String)
     }
 
     /// Dipanggil di antrean utama.
@@ -39,6 +41,22 @@ final class LaptopServer {
     private var panel = Panel()
     private var connections: [ObjectIdentifier: LaptopConnection] = [:]
     private var reporter: DispatchSourceTimer?
+    private var wantsWifi = false
+    private var wifi: WifiListener?
+    private var identity: PadIdentity?
+    private var cursorReceiver: CursorReceiver?
+
+    /// Aman dipakai dari utas mana saja.
+    let desk = PairingDesk()
+    let laptops = PairedLaptops()
+    /// Hanya petunjuk supaya laptop menemukan iPad yang sama lewat kabel dan Wi-Fi.
+    private let id: String = {
+        let key = "nomor-ipad"
+        if let known = UserDefaults.standard.string(forKey: key) { return known }
+        let new = Data((0..<16).map { _ in UInt8.random(in: 0...255) }).hex
+        UserDefaults.standard.set(new, forKey: key)
+        return new
+    }()
 
     /// Sambungan yang gambarnya sedang diputar, dibaca dari utas pembaca.
     private let lock = NSLock()
@@ -57,6 +75,31 @@ final class LaptopServer {
             self.panel = panel
             self.wanted = true
             if self.listener == nil { self.listen() }
+            self.openWifi()
+        }
+    }
+
+    func setWifi(_ on: Bool) {
+        queue.async {
+            self.wantsWifi = on
+            if on {
+                self.openWifi()
+                // Lewat kabel laptop jadi tahu iPad mana yang bisa dicarinya di jaringan.
+                for connection in self.connections.values where connection.isTrusted { connection.send(self.hello(for: connection)) }
+                return
+            }
+            self.closeWifi()
+            for connection in self.connections.values where connection.isWireless { connection.close(saying: ["type": "sleeping"]) }
+        }
+    }
+
+    /// Memutus dan melupakan satu laptop.
+    func forget(_ laptop: PairedLaptops.Laptop) {
+        laptops.remove(laptop.print)
+        queue.async {
+            for connection in self.connections.values where connection.fingerprint == laptop.print {
+                connection.close(saying: ["type": "unpaired"])
+            }
         }
     }
 
@@ -65,7 +108,7 @@ final class LaptopServer {
         queue.async {
             guard panel != self.panel else { return }
             self.panel = panel
-            for connection in self.connections.values { connection.send(self.hello()) }
+            for connection in self.connections.values where connection.isTrusted { connection.send(self.hello(for: connection)) }
         }
     }
 
@@ -76,6 +119,7 @@ final class LaptopServer {
             retry?.cancel()
             listener?.cancel()
             listener = nil
+            closeWifi()
             for connection in connections.values { connection.close(saying: ["type": reason]) }
         }
     }
@@ -89,15 +133,73 @@ final class LaptopServer {
         lock.withLock { inputTarget = active }
     }
 
-    private func hello() -> [String: Any] {
+    /// Hanya dipanggil di `queue`.
+    private func hello(for connection: LaptopConnection) -> [String: Any] {
         let size: [String: Any] = ["pixelsWide": panel.width, "pixelsHigh": panel.height, "scale": panel.scale]
-        return [
+        var message: [String: Any] = [
             "type": "hello", "pv": 3, "device": "iPad",
             "pixelsWide": panel.width, "pixelsHigh": panel.height, "scale": panel.scale,
             "displayMaxFrameRate": panel.maximumRate,
             "panel": size,
             "videoCaps": [["codec": "h264", "maxFrameRate": panel.maximumRate]],
         ]
+        if wantsWifi || connection.isWireless { message["id"] = id }
+        if let key = connection.cursorKey, let port = cursorReceiver?.port {
+            message["cursorPort"] = Int(port)
+            message["cursorKey"] = key.base64
+        }
+        return message
+    }
+
+    private func openWifi() {
+        guard wanted, wantsWifi, wifi == nil else { return }
+        do {
+            let identity = try self.identity ?? PadIdentity.loadOrCreate()
+            self.identity = identity
+            let wifi = WifiListener(queue: queue, identity: identity, id: id)
+            wifi.onEvent = { [weak self] in self?.tell(.wifi($0)) }
+            wifi.onConnection = { [weak self] in self?.adopt(WifiTransport($0), $1) }
+            self.wifi = wifi
+            cursorReceiver = CursorReceiver { [weak self] in self?.cursorArrived($0) }
+            wifi.start()
+        } catch {
+            tell(.wifi(.trouble((error as? PadIdentity.Failure)?.text ?? error.localizedDescription)))
+        }
+    }
+
+    private func closeWifi() {
+        wifi?.stop()
+        wifi = nil
+        cursorReceiver?.stop()
+        cursorReceiver = nil
+        desk.close()
+    }
+
+    /// Jabat tangan TLS sudah selesai, jadi `print` memang milik laptop di ujung sana.
+    private func adopt(_ transport: WifiTransport, _ print: Data) {
+        let known = laptops.contains(print)
+        let open = desk.isOpen
+        guard wanted, known || connections.values.filter({ !$0.isTrusted }).count < 4 else { return transport.release() }
+        let connection = LaptopConnection(transport, fingerprint: print, trusted: known)
+        add(connection, saying: known ? hello(for: connection) : ["type": "pairingNeeded", "open": open])
+        guard !known, !open else { return }
+        tell(.note("laptop yang belum dipasangkan mencoba lewat Wi-Fi dan ditolak"))
+        connection.close()
+    }
+
+    private func add(_ connection: LaptopConnection, saying first: [String: Any]) {
+        connection.onMessage = { [weak self] in self?.received($1, from: $0) }
+        connection.onClose = { [weak self] in self?.closed($0, $1) }
+        connections[ObjectIdentifier(connection)] = connection
+        connection.start(saying: first)
+    }
+
+    private func cursorArrived(_ datagram: Data) {
+        guard let connection = lock.withLock({ active }), let opened = connection.cursorKey?.open(datagram) else { return }
+        if opened.first { connection.send(["type": "cursorAck"]) }
+        guard case var .cursor(spot) = Wire.parse(opened.text) else { return }
+        spot.source = ObjectIdentifier(connection)
+        onCursor?(spot)
     }
 
     private func listen() {
@@ -143,11 +245,8 @@ final class LaptopServer {
             guard descriptor >= 0 else { return }
             // Soket baru mewarisi sifat tidak menunggu, padahal pembacanya memang harus menunggu.
             _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) & ~O_NONBLOCK)
-            let connection = LaptopConnection(descriptor: descriptor)
-            connection.onMessage = { [weak self] in self?.received($1, from: $0) }
-            connection.onClose = { [weak self] in self?.closed($0, $1) }
-            connections[ObjectIdentifier(connection)] = connection
-            connection.start(hello: hello())
+            let connection = LaptopConnection(CableTransport(descriptor: descriptor))
+            add(connection, saying: hello(for: connection))
         }
     }
 
@@ -157,6 +256,9 @@ final class LaptopServer {
 
     /// Berjalan di utas pembaca milik sambungannya.
     private func received(_ message: LaptopMessage, from connection: LaptopConnection) {
+        if case let .pairing(kind, round, value, name) = message { return pair(connection, kind, round, value, name) }
+        // Satu-satunya gerbang: laptop yang belum dipasangkan tidak sampai ke bawah sini.
+        guard connection.isTrusted else { return connection.close(saying: ["type": "pairFailed", "why": "order"]) }
         switch message {
         case let .welcome(features):
             connection.features = LaptopFeatures(features)
@@ -166,14 +268,50 @@ final class LaptopServer {
             guard isActive(connection) else { return }
             decoding.async { self.play(data, capturedAt, connection) }
         case let .cursor(spot):
-            if isActive(connection) { onCursor?(spot) }
+            guard isActive(connection) else { return }
+            var spot = spot
+            spot.source = ObjectIdentifier(connection)
+            onCursor?(spot)
         case let .cursorPicture(picture):
             if isActive(connection) { onCursorPicture?(picture) }
         case let .pong(sent, laptop):
             connection.stats.pong(sent: sent, laptop: laptop)
-        case .other:
+        case .unpair:
+            guard let print = connection.fingerprint else { return }
+            laptops.remove(print)
+            connection.close()
+        case .pairing, .other:
             // Protokolnya meminta pesan yang tidak dikenal diabaikan.
             break
+        }
+    }
+
+    /// Berjalan di utas pembaca milik sambungannya.
+    private func pair(_ connection: LaptopConnection, _ kind: String, _ round: Int?, _ value: Data?, _ name: String) {
+        guard let laptopPrint = connection.fingerprint else { return }
+        func fail(_ why: String) { connection.close(saying: ["type": "pairFailed", "why": why]) }
+        if kind == "pairStart" {
+            guard connection.pairing == nil else { return fail("order") }
+            guard let padPrint = queue.sync(execute: { identity?.fingerprint }), let code = desk.begin() else { return fail("closed") }
+            let shown = String(name.filter { !$0.isNewline }.prefix(64))
+            connection.pairing = (PairingAttempt(code: code, laptopPrint: laptopPrint, padPrint: padPrint), shown.isEmpty ? "Laptop" : shown)
+            return connection.send(["type": "pairReady"])
+        }
+        guard let pairing = connection.pairing else { return fail("order") }
+        switch pairing.attempt.step(kind, round: round, value: value) {
+        case let .reply(message, round):
+            var message: [String: Any] = message
+            message["i"] = round
+            connection.send(message)
+        case .succeeded:
+            connection.pairing = nil
+            laptops.add(laptopPrint, name: pairing.name)
+            desk.ended(succeeded: true)
+            connection.trust(saying: queue.sync { hello(for: connection) })
+            tell(.paired(pairing.name))
+        case let .failed(why):
+            // Percobaannya dihitung gagal saat sambungannya tutup.
+            fail(why)
         }
     }
 
@@ -184,7 +322,7 @@ final class LaptopServer {
             active = connection
             return before
         }
-        if let previous, previous !== connection { previous.close() }
+        if let previous, previous !== connection { previous.close(saying: ["type": "replaced"]) }
         decoding.async {
             self.decoder.reset()
             self.askedForKeyAt = 0
@@ -223,7 +361,7 @@ final class LaptopServer {
         timer.setEventHandler { [weak self, weak connection] in
             guard let self, let connection else { return }
             let report = connection.stats.take()
-            var message: [String: Any] = ["type": "stats", "transport": "usb"]
+            var message: [String: Any] = ["type": "stats", "transport": connection.isWireless ? "wifi" : "usb"]
             message["fps"] = Self.rounded(report.fps)
             message["mbps"] = Self.rounded(report.mbps)
             if let value = report.delay50 { message["e2e50"] = Self.rounded(value) }
@@ -238,6 +376,7 @@ final class LaptopServer {
     }
 
     private func closed(_ connection: LaptopConnection, _ why: String) {
+        if connection.pairing != nil { desk.ended(succeeded: false) }
         let wasActive = lock.withLock { () -> Bool in
             if inputTarget === connection { inputTarget = nil }
             guard active === connection else { return false }
