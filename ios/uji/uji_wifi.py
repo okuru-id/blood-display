@@ -81,10 +81,13 @@ check("diumumkan lewat Bonjour, dengan port dan nomornya", str(PORT) in found an
 
 # Halaman pemasangan terbuka.
 relaunch(UJI_KODE=str(CODE), UJI_PASANGKAN="1")
+time.sleep(4)
 x = wifi_laptop(stranger)
 m = x.wait("pairingNeeded")
 check("halamannya terbuka", m is not None and m["open"] is True, m)
+time.sleep(1)
 screenshot("kode")
+check("dan tetap terbuka", wifi_laptop(stranger).wait("pairingNeeded") == {"type": "pairingNeeded", "open": True})
 x.config(W, H)
 time.sleep(0.7)
 check("layar dari laptop asing tidak diterima", x.closed is not None and not x.all("hello"), x.got)

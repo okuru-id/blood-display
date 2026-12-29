@@ -66,7 +66,10 @@ final class StreamModel: ObservableObject {
         if let code = test["UJI_KODE"].flatMap({ Int($0) }) {
             server.desk.fixedCode = code
             wifiOn = true
-            if test["UJI_PASANGKAN"] == "1" { server.desk.open() }
+            if test["UJI_PASANGKAN"] == "1" {
+                // Seperti orang yang menekan tombolnya: sesudah halaman utama tampil.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.openPairing() }
+            }
         }
         #endif
         server.setWifi(wifiOn)
