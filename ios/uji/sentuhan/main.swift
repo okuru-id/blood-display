@@ -43,8 +43,14 @@ check("seret cepat", t.began(1, at: at(100, 100), time: 0) + t.moved([(1, at(104
       [pointer("began", 100, 100), pointer("moved", 150, 100), pointer("moved", 160, 100), pointer("ended", 160, 100)])
 
 t = fresh()
-check("tekan lama lalu seret", t.began(1, at: at(100, 100), time: 0) + t.waited() + t.moved([(1, at(101, 100))]) + t.ended(1, at: at(101, 100), time: 2),
-      [pointer("began", 100, 100), pointer("moved", 101, 100), pointer("ended", 101, 100)])
+check("tekan lama lalu seret", t.began(1, at: at(100, 100), time: 0) + t.waited() + t.moved([(1, at(102, 100))]) + t.moved([(1, at(104, 100))]) + t.moved([(1, at(105, 100))]) + t.ended(1, at: at(105, 100), time: 2),
+      [pointer("began", 100, 100), pointer("moved", 104, 100), pointer("moved", 105, 100), pointer("ended", 105, 100)])
+
+t = fresh()
+check("ketuk pelan dua kali tetap satu titik",
+      t.began(1, at: at(100, 100), time: 0) + t.waited() + t.ended(1, at: at(101, 101), time: 0.12)
+          + t.began(1, at: at(112, 104), time: 0.3) + t.waited() + t.ended(1, at: at(113, 104), time: 0.42),
+      [pointer("began", 100, 100), pointer("ended", 100, 100), pointer("began", 100, 100), pointer("ended", 100, 100)])
 
 t = fresh()
 check("dua jari scroll tanpa klik",

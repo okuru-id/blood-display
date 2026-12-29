@@ -31,6 +31,8 @@ final class TouchTranslator {
     static let patience = 0.07
     /// Jari dianggap diam selama gesernya belum sejauh ini, dalam titik.
     private static let slop = 8.0
+    /// Jari yang sudah menekan tidak perlu geser sejauh itu, supaya seret pelan tetap teliti.
+    private static let tremor = 3.0
     private static let doubleTapTime = 0.4
     private static let doubleTapDistance = 30.0
     private static let secondaryTapTime = 0.3
@@ -40,9 +42,11 @@ final class TouchTranslator {
 
     private enum State {
         case idle
-        /// Satu jari turun, dan belum pasti akan jadi apa.
-        case deciding(id: Int, start: Position)
-        case pressing(id: Int, last: Position)
+        /// Satu jari turun, dan belum pasti akan jadi apa. `press` adalah titik yang akan diklik, yang
+        /// bisa sedikit berbeda dari `touched`, tempat jarinya mendarat.
+        case deciding(id: Int, press: Position, touched: Position)
+        /// `resting` terisi selama jarinya belum bergerak sejak tombol ditekan.
+        case pressing(id: Int, last: Position, resting: Position?)
         case twoFingers(first: Int, second: Int, center: Position, began: Double, scrolled: Bool)
         /// Menunggu semua jari diangkat.
         case finishing
@@ -62,9 +66,9 @@ final class TouchTranslator {
         fingers[id] = position
         switch state {
         case .idle:
-            state = .deciding(id: id, start: snapped(position, time))
+            state = .deciding(id: id, press: snapped(position, time), touched: position)
             return []
-        case let .deciding(first, _):
+        case let .deciding(first, _, _):
             guard let other = fingers[first] else { return [] }
             let center = middle(other, position)
             state = .twoFingers(first: first, second: id, center: center, began: time, scrolled: false)
@@ -79,13 +83,14 @@ final class TouchTranslator {
     func moved(_ changes: [(id: Int, position: Position)]) -> [Output] {
         for change in changes where fingers[change.id] != nil { fingers[change.id] = change.position }
         switch state {
-        case let .deciding(id, start):
-            guard let now = fingers[id], now.distance(to: start) > Self.slop else { return [] }
-            state = .pressing(id: id, last: now)
-            return [.pointer(phase: "began", x: start.x, y: start.y), .pointer(phase: "moved", x: now.x, y: now.y)]
-        case let .pressing(id, last):
+        case let .deciding(id, press, touched):
+            guard let now = fingers[id], now.distance(to: touched) > Self.slop else { return [] }
+            state = .pressing(id: id, last: now, resting: nil)
+            return [.pointer(phase: "began", x: press.x, y: press.y), .pointer(phase: "moved", x: now.x, y: now.y)]
+        case let .pressing(id, last, resting):
             guard let now = fingers[id], now != last else { return [] }
-            state = .pressing(id: id, last: now)
+            if let resting, now.distance(to: resting) <= Self.tremor { return [] }
+            state = .pressing(id: id, last: now, resting: nil)
             return [.pointer(phase: "moved", x: now.x, y: now.y)]
         case let .twoFingers(first, second, center, began, scrolled):
             guard let a = fingers[first], let b = fingers[second] else { return [] }
@@ -106,11 +111,12 @@ final class TouchTranslator {
         fingers[id] = nil
         var out = before
         switch state {
-        case let .deciding(only, start) where only == id:
-            lastTap = (start, time)
-            out += [.pointer(phase: "began", x: start.x, y: start.y), .pointer(phase: "ended", x: start.x, y: start.y)]
+        case let .deciding(only, press, _) where only == id:
+            lastTap = (press, time)
+            out += [.pointer(phase: "began", x: press.x, y: press.y), .pointer(phase: "ended", x: press.x, y: press.y)]
             state = .idle
-        case let .pressing(only, last) where only == id:
+        case let .pressing(only, last, resting) where only == id:
+            if resting != nil { lastTap = (last, time) }
             out.append(.pointer(phase: "ended", x: last.x, y: last.y))
             state = .idle
         case let .twoFingers(first, second, center, began, scrolled) where id == first || id == second:
@@ -134,7 +140,7 @@ final class TouchTranslator {
             state = .idle
         }
         switch state {
-        case let .pressing(_, last): return [.pointer(phase: "cancelled", x: last.x, y: last.y)]
+        case let .pressing(_, last, _): return [.pointer(phase: "cancelled", x: last.x, y: last.y)]
         case .twoFingers(_, _, _, _, true): return [.scrollEnded]
         default: return []
         }
@@ -142,9 +148,9 @@ final class TouchTranslator {
 
     /// Jari kedua tidak datang: tombolnya ditekan, jadi tekan lama dan seret pelan tetap jalan.
     func waited() -> [Output] {
-        guard case let .deciding(id, start) = state, let now = fingers[id] else { return [] }
-        state = .pressing(id: id, last: now)
-        return [.pointer(phase: "began", x: start.x, y: start.y)]
+        guard case let .deciding(id, press, touched) = state else { return [] }
+        state = .pressing(id: id, last: press, resting: touched)
+        return [.pointer(phase: "began", x: press.x, y: press.y)]
     }
 
     /// Ketukan kedua yang meleset sedikit tetap mengenai titik yang sama, supaya jadi klik ganda.

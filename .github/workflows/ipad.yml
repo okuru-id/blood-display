@@ -51,6 +51,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  aturan:
+    # Aturan isyarat tidak memakai kode Apple, jadi cukup diuji di Linux.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          swiftc IpadDisplay/TouchTranslator.swift uji/sentuhan/main.swift -o "$RUNNER_TEMP/uji-sentuhan"
+          "$RUNNER_TEMP/uji-sentuhan"
+
   uji:
     # App dijalankan di simulator iPad, dan skrip Python berperan sebagai laptop.
     if: ${{ !github.event.repository.private }}
@@ -67,10 +80,6 @@ jobs:
           xcodebuild build-for-testing -quiet -project IpadDisplay.xcodeproj -scheme IpadDisplay \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath out ONLY_ACTIVE_ARCH=NO ARCHS=arm64
-      - name: Uji aturan sentuhan
-        run: |
-          swiftc IpadDisplay/TouchTranslator.swift uji/sentuhan/main.swift -o "$RUNNER_TEMP/uji-sentuhan"
-          "$RUNNER_TEMP/uji-sentuhan"
       - name: Uji di simulator
         run: |
           set -euo pipefail
@@ -93,7 +102,7 @@ jobs:
             ONLY_ACTIVE_ARCH=NO ARCHS=arm64
 
   tautan:
-    needs: [ipa, uji]
+    needs: [ipa, aturan, uji]
     if: ${{ github.ref == 'refs/heads/main' && vars.TERBITKAN_RILIS == 'ya' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
