@@ -1,0 +1,113 @@
+namespace ipad_control
+
+test "the report map is whole" {
+    let m = report_map()
+    assert m[0] == 5 && m[m.len() - 1] == 0xC0
+    // Every collection that opens closes.
+    let depth: i32 = 0
+    let i: u64 = 0
+    while i < m.len() {
+        let size = (m[i] & 3).to_u64()
+        if m[i] & 0xFC == 0xA0 { depth += 1 }
+        if m[i] & 0xFC == 0xC0 { depth -= 1 }
+        i += 1 + (if size == 3 { 4 } else { size })
+    }
+    assert i == m.len() && depth == 0
+}
+
+test "keys, modifiers and letting go" {
+    let h = Held.new(true)
+    assert h.key(29, true) == KEYS && h.key(46, true) == KEYS
+    assert h.key_report() == [8, 0, 6, 0, 0, 0, 0, 0]
+    assert h.key(46, false) == KEYS && h.key(29, false) == KEYS
+    assert !h.any() && h.key_report() == [0, 0, 0, 0, 0, 0, 0, 0]
+    let same = Held.new(false)
+    let _ = same.key(29, true)
+    assert same.key_report()[0] == 1
+    for c in 16..24u32 { let _ = same.key(c, true) }
+    assert same.key_report() == [1, 0, 8, 21, 23, 28, 24, 12]
+    assert same.key(115, true) == MEDIA && same.media_report() == [0xE9, 0]
+    assert same.key(500, true) == 0
+}
+
+test "mouse reports are little-endian and signed" {
+    assert mouse_report(1, Move { dx: -2, dy: 300 }) == [1, 254, 255, 44, 1, 0, 0, 0, 0]
+    assert mouse_report(0, Move { wheel: 99999 }) == [0, 0, 0, 0, 0, 255, 127, 0, 0]
+}
+
+test "the pointer comes in at the right height and leaves again" {
+    let p = Pointer.new(.Right, 1180.0, 820.0, 60.0)
+    p.enter(0.25)
+    let x: i32 = 0
+    let y: i32 = 0
+    while p.busy() {
+        let s = p.step(0.0, 0.0)
+        x += s.0
+        y += s.1
+    }
+    assert x == -6000 && y == -205 && p.share() == 0.25
+    assert !p.follow(100.0, 41.0) && p.share() > 0.29
+    assert !p.follow(-115.0, 0.0) && !p.follow(-40.0, 0.0) && p.follow(-30.0, 0.0)
+}
+
+test "a hand that turns back in starts the push again" {
+    let p = Pointer.new(.Left, 1180.0, 820.0, 60.0)
+    p.enter(0.5)
+    assert !p.follow(50.0, 0.0) && !p.follow(-1.0, 0.0) && !p.follow(40.0, 0.0)
+}
+
+test "small motion adds up" {
+    let p = Pointer.new(.Right, 1180.0, 820.0, 60.0)
+    let n: i32 = 0
+    for _ in 0..10 { n += p.step(0.25, 0.0).0 }
+    assert n == 2
+}
+
+test "only outer edges count" {
+    let one: Vec<Zone> = [Zone { w: 1920, h: 1080, x: 0, y: 0 }]
+    assert outer_edges(one, .Right) == [Edge { at: 1920, from: 0, to: 1080 }]
+    assert outer_edges(one, .Top) == [Edge { at: 0, from: 0, to: 1920 }]
+    let two: Vec<Zone> = [Zone { w: 1920, h: 1080, x: 0, y: 0 }, Zone { w: 1000, h: 500, x: 1920, y: 200 }]
+    assert outer_edges(two, .Right) == [Edge { at: 1920, from: 0, to: 200 }, Edge { at: 1920, from: 700, to: 1080 }, Edge { at: 2920, from: 200, to: 700 }]
+    assert outer_edges(two, .Left) == [Edge { at: 0, from: 0, to: 1080 }]
+}
+
+test "bus addresses" {
+    assert bus_socket("unix:path=/run/user/1000/bus,guid=ab") == .Some("/run/user/1000/bus")
+    assert bus_socket("tcp:host=x") == .None
+}
+
+test "repeats are not sent again, and the rescue keys are seen" {
+    let h = Held.new(true)
+    assert h.key(30, true) == KEYS && h.key(30, true) == 0 && h.repeated
+    let _ = h.key(125, true)
+    let _ = h.key(54, true)
+    assert !h.rescue()
+    let _ = h.key(1, true)
+    assert h.rescue()
+}
+
+test "GNOME's speeding up is taken out again" {
+    assert unsped(0.2) == 1.0 && unsped(5.0) == 0.5
+    // A hand at 0.8 px/ms: libinput makes it 0.8 * 1.44.
+    let k = unsped(0.8 * 1.44) * 1.44
+    assert k > 0.999 && k < 1.001
+    // No jump where the curve levels off.
+    assert unsped(2.6) - unsped(2.63) < 0.01
+}
+
+test "speed changes the motion in proportion" {
+    let a = Pace.new()
+    let b = Pace.new()
+    let t: u64 = 1_000_000_000
+    let one = a.scale(20.0, 0.0, t, 1.0)
+    let two = b.scale(20.0, 0.0, t, 2.0)
+    assert one > 0.0 && two == one * 2.0 && one <= 0.5
+}
+
+test "commands while running" {
+    let o = Options {}
+    assert obey(mut o, "speed 0.7") && o.speed == 0.7
+    assert obey(mut o, "scroll 2") && o.scroll == 2.0 && obey(mut o, "flip on") && o.flip
+    assert !obey(mut o, "speed 99") && !obey(mut o, "speed") && !obey(mut o, "side left") && o.speed == 0.7
+}

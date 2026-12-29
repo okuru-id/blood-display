@@ -1,0 +1,195 @@
+namespace ipad_display
+
+const DEVICES: str = "<plist version=\"1.0\"><dict><key>DeviceList</key><array><dict><key>DeviceID</key><integer>4</integer><key>Properties</key><dict><key>ConnectionType</key><string>Network</string><key>DeviceID</key><integer>4</integer><key>SerialNumber</key><string>NET</string></dict></dict><dict><key>DeviceID</key><integer>7</integer><key>Properties</key><dict><key>ConnectionType</key><string>USB</string><key>DeviceID</key><integer>7</integer><key>SerialNumber</key><string>00008130-1</string></dict></dict></array></dict></plist>"
+
+test "only devices on a cable are listed" {
+    let d = parse_devices(DEVICES)
+    assert d.len() == 1
+    assert d[0].id == 7 && d[0].udid == "00008130-1"
+}
+
+test "start codes become four bytes" {
+    let out = std.bytes.Bytes.new()
+    push_annexb4(mut out, [0, 0, 0, 1, 9, 1, 0, 0, 1, 5, 0, 1, 0, 0, 1])
+    assert out.view_of().to_vec() == [0, 0, 0, 1, 9, 1, 0, 0, 0, 1, 5, 0, 1, 0, 0, 0, 1]
+    let head = std.bytes.Bytes.new()
+    push_annexb4(mut head, [0, 0, 1, 7])
+    assert head.view_of().to_vec() == [0, 0, 0, 1, 7]
+}
+
+test "hello prefers the panel and keeps every limit" {
+    let m = parse_message(std.bytes.of_str("{\"type\":\"hello\",\"pixelsWide\":100,\"pixelsHigh\":50,\"scale\":2,\"device\":\"iPad\",\"pv\":3,\"displayMaxFrameRate\":120,\"panel\":{\"pixelsWide\":2732,\"pixelsHigh\":2048,\"scale\":2},\"videoCaps\":[{\"codec\":\"h264\",\"maxFrameRate\":60,\"maxWidth\":2000},{\"codec\":\"hevc\"}]}"))
+    let .Hello(h) = m else { assert false; return }
+    assert h.width == 2732 && h.height == 2048 && h.max_fps == 60 && h.hevc
+    let s = stream_size(h, 1.0, 60)
+    assert s.0 == 2000 && s.1 == 1498
+}
+
+test "size is even and follows the share asked for" {
+    let h = Hello { width: 2360, height: 1640 }
+    assert stream_size(h, 1.0, 60) == (2360, 1640)
+    assert stream_size(h, 0.75, 60) == (1770, 1230)
+    assert quarter(1.5) == 1.5 && quarter(1.6) == 1.5 && quarter(0.5) == 1.0
+}
+
+test "messages that make no sense are ignored" {
+    assert parse_message(std.bytes.of_str("{\"type\":\"portal\",\"edges\":[]}")) == .Other("portal")
+    assert parse_message(std.bytes.of_str("not json")) == .Other("")
+    assert parse_message(std.bytes.of_str("{\"type\":\"ping\",\"t\":1798526630988.125}")) == .Ping("1798526630988.125")
+}
+
+test "frames are cut where their length says" {
+    let b = std.bytes.Bytes.new()
+    put_json(mut b, "{}")
+    put_json(mut b, "[1]")
+    b.push_byte(0)
+    assert take_frame(mut b)? == .Some(std.bytes.of_str("{}"))
+    assert take_frame(mut b)? == .Some(std.bytes.of_str("[1]"))
+    assert take_frame(mut b)? == .None
+}
+
+test "bus addresses" {
+    assert bus_socket("unix:path=/run/user/1000/bus,guid=ab") == .Some("/run/user/1000/bus")
+    assert bus_socket("unix:guid=ab,abstract=/tmp/x") == .Some("@/tmp/x")
+    assert bus_socket("tcp:host=x") == .None
+}
+
+test "nested D-Bus values are skipped exactly" {
+    let w = Wr.new()
+    let m = w.begin_array(8)
+    w.entry("size", "(uu)")
+    w.align(8)
+    w.u32(1)
+    w.u32(2)
+    w.entry("flag", "b")
+    w.boolean(true)
+    w.end_array(m)
+    w.f64(2.5)
+    let r = Rd.new(w.b.view_of().to_vec())
+    r.skip("a{sv}")?
+    assert r.f64()? == 2.5
+}
+
+test "a cursor picture survives as PNG data" {
+    let px: Vec<u8> = [64, 0, 0, 128, 0, 0, 0, 0, 255, 255, 255, 255, 10, 20, 30, 255]
+    unpremultiply(mut px)
+    assert px[0] == 128
+    let png = png_rgba(px, 2, 2)
+    assert png[1] == 'P' && png.len() > 57
+    assert halve([4, 4, 4, 4, 8, 8, 8, 8, 0, 0, 0, 0, 4, 4, 4, 4], 2, 2) == [4, 4, 4, 4]
+}
+
+test "options are checked" {
+    let o = parse_options(["--fps", "30", "--size", "0.75", "--verbose"])?
+    assert o.fps == 30 && o.size == 0.75 && o.verbose
+    assert (try parse_options(["--fps", "0"])).is_err()
+    assert (try parse_options(["--nope", "1"])).is_err()
+}
+
+test "network answers name an iPad" {
+    let a = Answers.new()
+    let svc = "_opensidecar\x1f_tcp\x1flocal"
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([0, 0, 0x84, 0, 0, 0, 0, 4, 0, 0, 0, 0])
+    // The service name sits at 12; later names point back at it.
+    let q = dns_query([(svc, 12)])
+    b.push_bytes(q.view_of()[12..q.len() - 4])
+    b.push_bytes([0, 12, 0, 1, 0, 0, 0, 10, 0, 7, 4, 'i', '.', 'P', 'd', 0xc0, 12])
+    let inst: u8 = (b.len() - 7).to_u8()
+    b.push_bytes([0xc0, inst, 0, 33, 0x80, 1, 0, 0, 0, 10, 0, 11, 0, 0, 0, 0, 0x23, 0x28, 2, 'h', 'O', 0xc0, 30])
+    let host: u8 = (b.len() - 5).to_u8()
+    b.push_bytes([0xc0, host, 0, 1, 0x80, 1, 0, 0, 0, 10, 0, 4, 192, 168, 1, 20])
+    b.push_bytes([0xc0, inst, 0, 16, 0x80, 1, 0, 0, 0, 10, 0, 6, 5, 'i', 'd', '=', 'A', 'b'])
+    a.read(b.view_of())
+    let pads = a.pads()
+    assert pads.len() == 1
+    assert pads[0].name == "i.Pd" && pads[0].ip == "192.168.1.20" && pads[0].port == 9000 && pads[0].id == "Ab"
+    assert pick_pad(pads, "PD") is .Some(_)
+    assert pick_pad(pads, "ab") is .Some(_)
+    assert pick_pad(pads, "other") is .None
+}
+
+test "broken network answers do no harm" {
+    let a = Answers.new()
+    let loops: Vec<u8> = [0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xc0, 12, 0, 12, 0, 1, 0, 0, 0, 10, 0, 2, 0xc0, 12]
+    a.read(loops)
+    for n in 0..loops.len() { a.read(loops.view_of()[0..n]) }
+    let wild: Vec<u8> = [0, 0, 0x84, 0, 255, 255, 255, 255, 255, 255, 255, 255, 63, 1, 2]
+    a.read(wild)
+    assert a.pads().len() == 0
+}
+
+test "the bit rate follows the network" {
+    let s: u64 = 1_000_000_000
+    let r = Rate.new(40_000_000, true, 0)
+    assert r.bps == 20_000_000
+    // Half the pictures wait and the network carries 8 Mbps: down at once.
+    r.sent = 10
+    r.waited = 12
+    r.busy_ns = s / 2
+    r.bytes = 500_000
+    assert r.look(s)
+    assert r.bps == 10_000_000
+    // All well for long enough: up in steps, never past the limit.
+    let now = s
+    for _ in 0..200 {
+        now += s / 2
+        r.sent = 30
+        r.bytes = r.bps / 8 / 3
+        let _ = r.look(now)
+    }
+    assert r.bps == 40_000_000
+    // A still desktop changes nothing, and a cable is left alone.
+    let still = Rate.new(40_000_000, true, 0)
+    for i in 1..100u64 { assert !still.look(i * s) }
+    let cable = Rate.new(40_000_000, false, 0)
+    cable.sent = 1
+    cable.waited = 30
+    assert !cable.look(s) && cable.bps == 40_000_000
+}
+
+test "cursor messages carry a number only when asked" {
+    let c = CursorInfo { visible: 1, x: 10, y: 5 }
+    assert cursor_message(c, 100, 100, 0) == "{\"type\":\"cursor\",\"x\":0.10000,\"y\":0.05000,\"v\":1}"
+    assert cursor_message(c, 100, 100, 7).ends_with("\"v\":1,\"s\":7}")
+}
+
+test "addresses and Wi-Fi words" {
+    assert host_port("10.0.0.2") == ("10.0.0.2", 9000)
+    assert host_port("10.0.0.2:9100") == ("10.0.0.2", 9100)
+    assert wifi_words(2437, 80, 72).contains("2.4 GHz") && wifi_words(5180, 70, 866).contains("866 Mbps")
+}
+
+priv fn desk() -> Desk {
+    Desk {
+        serial: 1, logical: true,
+        heads: [
+            Head { connector: "eDP-1", mode: "a", width: 1920, height: 1200, color: 0 },
+            Head { connector: "Meta-0", mode: "b", width: 2360, height: 1640, color: 0 },
+        ],
+        spots: [
+            Spot { x: 0, y: 0, scale: 1.0, transform: 0, primary: true, heads: ["eDP-1"] },
+            Spot { x: 1920, y: 0, scale: 2.0, transform: 0, primary: false, heads: ["Meta-0"] },
+        ],
+    }
+}
+
+test "the iPad goes to the side asked for" {
+    let d = desk()
+    assert d.place("Meta-0", true)
+    assert d.spots[1].x == 0 && d.spots[1].y == 190 && d.spots[0].x == 1180 && d.spots[0].y == 0
+    assert !d.place("Meta-0", true)
+    assert d.place("Meta-0", false)
+    assert d.spots[0].x == 0 && d.spots[1].x == 1920 && d.spots[1].y == 190
+    assert !d.place("Meta-9", true)
+    // Upright and taller than the main screen: nothing may end up above zero.
+    let tall = desk()
+    tall.spots[1].transform = 1
+    tall.spots[1].scale = 1.0
+    assert tall.place("Meta-0", false)
+    assert tall.spots[1].y == 0 && tall.spots[0].y == 580 && tall.spots[1].x == 1920
+}
+
+test "text for the window is valid JSON" {
+    assert quoted("a \"b\" \\ \n") == "\"a \\\"b\\\" \\\\  \""
+}

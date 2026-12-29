@@ -1,0 +1,426 @@
+/// The hand-over: one thread that listens to GNOME, libei, BlueZ and the terminal at once.
+namespace ipad_control
+
+pub struct Options {
+    pub side: Side = .Right
+    /// The iPad's screen in points; the pointer moves in these.
+    pub pad_w: f64 = 1180.0
+    pub pad_h: f64 = 820.0
+    /// Motion into the laptop's edge before the pointer crosses, in pixels.
+    pub push: f64 = 40.0
+    /// Pointer speed on the iPad; see `BASE` in pad.blood for what 1 means.
+    pub speed: f64 = 1.0
+    pub scroll: f64 = 1.0
+    /// iPadOS turns scrolling around by default ("Natural Scrolling"), which is allowed for here.
+    pub flip: bool = false
+    /// Ctrl on the laptop is Command on the iPad.
+    pub mac: bool = true
+    /// Mouse reports per second.
+    pub rate: u64 = 80
+    pub name: str = ""
+    /// Which Bluetooth adapter, such as hci1; empty = the first that can do it.
+    pub adapter: str = ""
+    /// Report what happens as JSON lines on standard output, for a window.
+    pub events: bool = false
+    pub seconds: u64 = 0
+}
+
+/// Who has the input.
+@derive(Copy)
+enum Mode {
+    /// The laptop.
+    Here,
+    /// The pointer leans on the edge; it crosses once it has been pushed far enough.
+    Leaning { edge: Edge, share: f64, out: f64, along: f64, since: u64 },
+    /// The iPad.
+    There,
+}
+
+/// A lean without further push lets go after this long.
+const LEAN_MS: u64 = 250
+
+struct Run {
+    o: Options
+    ble: Ble
+    cap: Capture
+    mode: Mode
+    held: Held
+    ptr: Pointer
+    edge: Edge
+    /// Input since the last mouse report.
+    dx: f64, dy: f64, wheel: f64, pan: f64
+    sent_at: u64
+    locked: bool
+    /// GNOME's word on the edge, told once.
+    told: str
+    /// When to try the edge again after a failure or a forced return.
+    arm_at: u64
+    /// The guard process, and when it last heard that input is held.
+    guard: i32
+    told_guard: u64
+    pace: Pace
+    /// The pointer was pushed back out of the iPad.
+    leave: bool
+    /// Commands read from standard input, up to the last unfinished line; no more once it has ended.
+    typed: std.bytes.Bytes
+    deaf: bool
+}
+
+pub fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(s) }
+
+/// A line for a window, if one listens. False when nobody does any more.
+pub fn tell(o: Options, state: str, detail: str) -> bool needs { std.sys.Stdio } {
+    if !o.events { return true }
+    std.sys.Stdio.write_out_or_broken_pipe("{\"ev\":\"state\",\"state\":\"$state\",\"detail\":${std.json.encode(detail)}}\n") ?? false
+}
+
+/// Whether the window that started this has ended: it holds the other end of standard input.
+pub fn window_gone(o: Options) -> bool needs { Posix } {
+    if !o.events { return false }
+    let fds: [PollFd; 1] = [PollFd { fd: 0, events: 0, revents: 0 }]
+    let _ = Posix.poll(mut fds, 0) ?? 0
+    fds[0].revents & (POLLHUP | POLLERR) != 0
+}
+
+/// All keys and buttons up, on the iPad and in our books.
+priv fn Run.let_go(mut r: Run) needs { Posix } {
+    r.held = Held.new(r.o.mac)
+    r.dx = 0.0
+    r.dy = 0.0
+    r.wheel = 0.0
+    r.pan = 0.0
+    let _ = r.ble.report(KEYS, r.held.key_report())
+    let _ = r.ble.report(MEDIA, r.held.media_report())
+    let _ = r.ble.report(MOUSE, mouse_report(0, Move {}))
+}
+
+priv fn Run.cross(mut r: Run, edge: Edge, share: f64) needs { Posix, std.sys.Stdio } {
+    r.edge = edge
+    r.mode = .There
+    r.held = Held.new(r.o.mac)
+    r.ptr.enter(share)
+    r.sent_at = 0
+    r.pace = Pace.new()
+    r.leave = false
+    say("-> ${r.ble.pad.name}")
+    let _ = tell(r.o, "ipad", r.ble.pad.name)
+}
+
+/// Tells the guard who has the input.
+priv fn Run.report_in(mut r: Run) needs { Posix } {
+    if r.mode is .Here {
+        if r.told_guard == 0 { return }
+        r.told_guard = 0
+        let _ = Posix.write(r.guard, ['r']) ?? 0
+        return
+    }
+    if now_ms() - r.told_guard < 500 { return }
+    r.told_guard = now_ms()
+    let _ = Posix.write(r.guard, ['c']) ?? 0
+}
+
+/// Input back to the laptop. `why` is empty for an ordinary return through the edge.
+priv fn Run.come_back(mut r: Run, why: str) needs { Posix, Ei, std.sys.Stdio } fails { Trouble } {
+    if !(r.mode is .There) { return }
+    let stuck = r.held.any() || r.held.repeated
+    r.let_go()
+    r.mode = .Here
+    let p = r.cap.inside(r.edge, r.ptr.share())
+    r.cap.release(p.0, p.1)
+    say(if why.is_empty() { "<- laptop" } else { "<- laptop: $why" })
+    let _ = tell(r.o, "ready", why)
+    // GNOME counts keys while it hands them out and only gives input back by Super+Shift+Esc when
+    // the count is zero. A key still down now, or one that repeated (counted at every repeat), leaves
+    // the count wrong for good, so start afresh.
+    if stuck { r.renew()? }
+}
+
+priv fn Run.renew(mut r: Run) needs { Posix, Ei } fails { Trouble } {
+    r.cap.stop()
+    r.cap.start()?
+}
+
+/// The pointer goes on as if there were no barrier.
+priv fn Run.unlean(mut r: Run) needs { Posix } {
+    let .Leaning { edge, share, along, .. } = r.mode else { return }
+    r.mode = .Here
+    let len = (edge.to - edge.from).to_f64()
+    let p = r.cap.inside(edge, std.num.clamp(share + along / len, 0.0, 1.0))
+    r.cap.release(p.0, p.1)
+}
+
+priv fn Run.act(mut r: Run, a: Act) needs { Posix, Ei, std.sys.Stdio } fails { Trouble } {
+    match a {
+        .Hit { x, y } => {
+            let at = r.cap.place(x, y)
+            r.mode = .Leaning { edge: at.0, share: at.1, out: 0.0, along: 0.0, since: now_ms() }
+        }
+        .Motion(dx, dy) => match r.mode {
+            .Leaning { edge, share, out, along, since } => {
+                let s = r.o.side.split(dx, dy)
+                let len = (edge.to - edge.from).to_f64()
+                if s.0 < 0.0 { r.unlean(); return }
+                r.mode = .Leaning { edge, share, out: out + s.0, along: along + s.1, since: if s.0 > 0.0 { now_ms() } else { since } }
+                if out + s.0 >= r.o.push { r.cross(edge, std.num.clamp(share + (along + s.1) / len, 0.0, 1.0)) }
+            }
+            .There => {
+                r.dx += dx
+                r.dy += dy
+            }
+            .Here => {}
+        },
+        .Button { code, down } => match r.mode {
+            .There => {
+                // Motion made before the click belongs before the click.
+                r.send_mouse()
+                if r.held.button(code, down) { let _ = r.ble.report(MOUSE, mouse_report(r.held.buttons, Move {})) }
+            }
+            .Leaning { .. } => r.unlean(),
+            .Here => {}
+        },
+        .Scroll(x, y) => if r.mode is .There {
+            // GNOME counts 10 pixels to a notch of 120.
+            r.pan += x * 12.0
+            r.wheel += y * 12.0
+        },
+        .Wheel(x, y) => if r.mode is .There {
+            r.pan += x.to_f64()
+            r.wheel += y.to_f64()
+        },
+        .Key { code, down } => match r.mode {
+            .There => {
+                r.send_mouse()
+                let changed = r.held.key(code, down)
+                if r.held.rescue() { r.come_back("Super+Shift+Esc")?; return }
+                match changed {
+                    KEYS => { let _ = r.ble.report(KEYS, r.held.key_report()) }
+                    MEDIA => { let _ = r.ble.report(MEDIA, r.held.media_report()) }
+                    _ => {}
+                }
+            }
+            .Leaning { .. } => r.unlean(),
+            .Here => {}
+        },
+        .Ended => {
+            if r.mode is .There {
+                r.come_back("GNOME took the input back")?
+            }
+            r.mode = .Here
+            r.arm_at = now_ms() + 1000
+        }
+        .Screens => {
+            if r.mode is .There { r.come_back("the screens changed")? }
+            r.mode = .Here
+            r.arm_at = now_ms() + 500
+        }
+        .Locked(yes) => {
+            r.locked = yes
+            if yes {
+                r.come_back("the screen is locked")?
+                r.mode = .Here
+                r.cap.disarm()
+            }
+        }
+        .Gone => {
+            if r.mode is .There { r.come_back("GNOME closed the session")? }
+            r.mode = .Here
+            r.renew()?
+            r.arm_at = now_ms() + 1000
+        }
+    }
+}
+
+/// Sends what the hand did since the last mouse report.
+priv fn Run.send_mouse(mut r: Run) needs { Posix } {
+    let turn = if r.o.flip { -1.0 } else { 1.0 }
+    // The report's wheel counts whole notches until the iPad asks for finer steps.
+    let unit = if r.ble.fine { 1.0 } else { 120.0 }
+    let w = (r.wheel * r.o.scroll / unit).to_i32()
+    let p = (r.pan * r.o.scroll / unit).to_i32()
+    r.wheel -= w.to_f64() * unit / r.o.scroll
+    r.pan -= p.to_f64() * unit / r.o.scroll
+    let now = std.perf.now_ns()
+    if r.dx != 0.0 || r.dy != 0.0 {
+        let k = r.pace.scale(r.dx, r.dy, now, r.o.speed)
+        r.dx *= k
+        r.dy *= k
+        // A drag may lean on the edge; it does not leave the iPad.
+        if r.ptr.follow(r.dx, r.dy) && r.held.buttons == 0 { r.leave = true }
+    }
+    let m = r.ptr.step(r.dx, r.dy)
+    r.dx = 0.0
+    r.dy = 0.0
+    r.sent_at = now
+    if m.0 == 0 && m.1 == 0 && w == 0 && p == 0 { return }
+    let pan = 0.0 - p.to_f64() * turn
+    let _ = r.ble.report(MOUSE, mouse_report(r.held.buttons, Move { dx: m.0, dy: m.1, wheel: (w.to_f64() * turn).to_i32(), pan: pan.to_i32() }))
+}
+
+/// Reads commands: `speed N`, `scroll N`, `flip on` and `flip off`, one to a line. They count at once.
+priv fn Run.listen(mut r: Run) needs { Posix, std.sys.Stdio } {
+    let chunk = Vec.filled<u8>(256, 0)
+    let n = Posix.read(0, mut chunk) ?? 0
+    if n <= 0 { r.deaf = true; return }
+    r.typed.push_bytes(chunk.view_of()[0..n.to_u64()])
+    while true {
+        let end = std.bytes.find_byte(r.typed, 0, r.typed.len(), '\n')
+        if end >= r.typed.len() { break }
+        let line = std.text.from_utf8_lossy(r.typed.view_range(0, end)).trim().clone()
+        r.typed.consume(end + 1)
+        if line.is_empty() { continue }
+        if obey(mut r.o, line) {
+            say("pointer speed ${r.o.speed}, scrolling ${r.o.scroll}, ${if r.o.flip { "turned around" } else { "not turned around" }}")
+        } else {
+            say("not understood: use 'speed 0.1' to 'speed 10', 'scroll 0.1' to 'scroll 10', 'flip on' or 'flip off'")
+        }
+    }
+    // Nothing sensible is this long.
+    if r.typed.len() > 1024 { r.typed.clear() }
+}
+
+/// Applies one command. False when it is none, or out of range.
+pub fn obey(mut o: Options, line: str) -> bool {
+    let w = line.split(" ")
+    if w.len() != 2 { return false }
+    if w[0] == "flip" {
+        if w[1] != "on" && w[1] != "off" { return false }
+        o.flip = w[1] == "on"
+        return true
+    }
+    let n = std.num.parse_f64(w[1]) ?? -1.0
+    if !(n >= 0.1 && n <= 10.0) { return false }
+    if w[0] == "speed" { o.speed = n; return true }
+    if w[0] == "scroll" { o.scroll = n; return true }
+    false
+}
+
+priv fn Run.due(r: Run) -> bool {
+    r.ptr.busy() || r.dx != 0.0 || r.dy != 0.0 || r.wheel != 0.0 || r.pan != 0.0
+}
+
+/// Offers this computer as a keyboard and mouse to the paired iPad.
+pub fn serve(o: Options, pad: Pad, system: str, battery: u8) -> Ble needs { Posix } fails { Trouble } {
+    let ble = Ble.open(system, o.adapter, o.name, pad.clone(), battery)?
+    try {
+        ble.offer()?
+        ble.advertise()?
+    } catch { e => { ble.close(); fail e } }
+    move ble
+}
+
+/// Runs until told to stop. `ble` is already on offer; the iPad may be connected.
+pub fn run(o: Options, move ble: Ble, system: str, session: str, battery: u8) needs { Posix, Ei, std.sys.Stdio } fails { Trouble } {
+    let stop = Posix.stop_signals() catch { e => { fail Trouble.new("cannot listen for Ctrl+C: ${e.message()}") } }
+    let guard = Posix.guard(4000) catch { e => { fail Trouble.new("cannot start the guard process: ${e.message()}") } }
+    let cap = Capture.open(session, o.side)?
+    let pad = Pad { addr: ble.pad.addr.clone(), name: ble.pad.name.clone() }
+    let known = false
+    let r = Run {
+        o: o.clone(), ble: move ble, cap: move cap, mode: .Here, held: Held.new(o.mac),
+        ptr: Pointer.new(o.side, o.pad_w, o.pad_h, 50.0), edge: Edge { at: 0, from: 0, to: 1 },
+        dx: 0.0, dy: 0.0, wheel: 0.0, pan: 0.0, sent_at: 0, locked: false, told: "", arm_at: 0, guard, told_guard: 0,
+        pace: Pace.new(), leave: false, typed: std.bytes.Bytes.new(), deaf: false,
+    }
+    if r.ble.live.is_empty() {
+        say("waiting for ${r.ble.pad.name}: unlock it, with Bluetooth on")
+        let _ = tell(o, "waiting", r.ble.pad.name)
+    }
+    let taught = false
+    let period = 1_000_000_000 / o.rate
+    let end = if o.seconds > 0 { now_ms() + o.seconds * 1000 } else { std.u64.MAX }
+    while now_ms() < end {
+        r.report_in()
+        let now = std.perf.now_ns()
+        let timeout: i32 = 500
+        if r.mode is .Leaning { .. } { timeout = 20 }
+        if r.mode is .There && r.due() {
+            let next = r.sent_at + period
+            timeout = if next > now { ((next - now + 999_999) / 1_000_000).to_i32() } else { 0 }
+        }
+        let fds: Vec<PollFd> = [
+            PollFd { fd: stop, events: POLLIN, revents: 0 },
+            PollFd { fd: r.ble.bus.pipe.fd, events: POLLIN, revents: 0 },
+            PollFd { fd: r.cap.bus.pipe.fd, events: POLLIN, revents: 0 },
+            PollFd { fd: r.cap.ei_fd, events: POLLIN, revents: 0 },
+            PollFd { fd: if r.deaf { -1 } else { 0 }, events: POLLIN, revents: 0 },
+        ]
+        for fd in r.ble.lanes() { fds.push(PollFd { fd, events: 0, revents: 0 }) }
+        let _ = Posix.poll(mut fds, timeout) ?? 0
+        if fds[0].revents != 0 { break }
+        // Without its window nobody could turn this off.
+        if fds[4].revents & (POLLHUP | POLLERR) != 0 {
+            if o.events { break }
+            r.deaf = true
+        }
+        if fds[4].revents & POLLIN != 0 { r.listen() }
+        if fds[2].revents != 0 && !r.cap.bus.pipe.fill() { fail Trouble.new("the GNOME session ended") }
+        for i in 5..fds.len() { if fds[i].revents & (POLLHUP | POLLERR) != 0 { r.ble.hung_up() } }
+
+        let _ = try {
+            if fds[1].revents != 0 && !r.ble.bus.pipe.fill() { fail Trouble.new("the system bus closed the connection") }
+            let _ = r.ble.turn()?
+        } catch {
+            e => {
+                // Bluetooth went away: the laptop gets its input back, and we wait for Bluetooth.
+                r.come_back(e.what)?
+                r.unlean()
+                r.cap.disarm()
+                r.ble.close()
+                known = false
+                say("waiting: ${e.what}")
+                let _ = tell(o, "waiting", e.what)
+                while !wait_fd(stop, POLLIN, 2000) && now_ms() < end && !window_gone(o) {
+                    r.ble = serve(o, pad, system, battery) catch { _ => { continue } }
+                    say("waiting for ${pad.name}")
+                    break
+                }
+                continue
+            }
+        }
+        if !known && !r.ble.live.is_empty() {
+            known = true
+            say("${r.ble.pad.name} is connected")
+            let _ = tell(o, "ready", r.ble.pad.name)
+        }
+        if r.ble.live.is_empty() && !r.locked {
+            if r.mode is .There { r.come_back("the iPad is gone")? }
+            if r.mode is .Leaning { .. } { r.unlean() }
+            r.cap.disarm()
+        }
+        if known && r.ble.live.is_empty() {
+            known = false
+            say("waiting for ${r.ble.pad.name}")
+            let _ = tell(o, "waiting", r.ble.pad.name)
+        }
+        for a in r.cap.acts()? { r.act(a)? }
+
+        if !r.cap.armed && !r.locked && !r.ble.live.is_empty() && now_ms() >= r.arm_at {
+            let done = try r.cap.arm()
+            match move done {
+                .Ok(_) => {
+                    if !r.told.is_empty() { let _ = tell(o, "ready", "") }
+                    if !taught { say("push the pointer into the ${side_name(o.side)} edge to reach the iPad; push back, or press Super+Shift+Esc, to return") }
+                    taught = true
+                    r.told = ""
+                }
+                .Err(e) => {
+                    if e.what != r.told {
+                        say("edge: ${e.what}")
+                        let _ = tell(o, "blocked", e.what)
+                    }
+                    r.told = e.what.clone()
+                    r.arm_at = now_ms() + 2000
+                }
+            }
+        }
+        if r.mode is .Leaning { since, .. } { if now_ms() - since > LEAN_MS { r.unlean() } }
+        if r.mode is .There && r.due() && std.perf.now_ns() >= r.sent_at + period { r.send_mouse() }
+        if r.leave {
+            r.leave = false
+            r.come_back("")?
+        }
+    }
+    r.come_back("stopped")?
+    r.cap.stop()
+    let _ = tell(o, "ended", "")
+}

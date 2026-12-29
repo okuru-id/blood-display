@@ -1,0 +1,49 @@
+.TH IPAD-DISPLAY 1 "December 2026" "ipad-display 0.5.1"
+.SH NAME
+ipad-display \- use an iPad as a second GNOME screen, or with this laptop's pointer
+.SH SYNOPSIS
+.B ipad-display run
+[\fIoptions\fR]
+.br
+.B ipad-display doctor
+.br
+.B ipad-display list
+.br
+.B ipad-display-gui
+.SH DESCRIPTION
+.B ipad-display-gui
+opens the window with both modes: the extra screen, and the control of the iPad
+with this laptop's pointer and keyboard, which
+.BR ipad-control (1)
+does. Closing the window leaves its icon in the system tray. The rest of this page is about the command.
+.PP
+Creates a virtual screen in GNOME (Wayland) and streams it to an iPad that runs
+the OpenDisplay app. Without options it uses the cable, and the local network
+when no iPad is on a cable. Ctrl+C stops it and removes the screen.
+.PP
+The stream is not encrypted: over Wi-Fi, use it only on a network you trust.
+.SH OPTIONS
+Run
+.B ipad-display \-\-help
+for the full list.
+.TP
+.BR \-\-usb ", " \-\-wifi
+use only that way
+.TP
+.BI \-\-ipad " NAME"
+which iPad on the network, by part of its name
+.TP
+.BI \-\-host " ADDRESS"
+an IPv4 address, without looking for the iPad
+.TP
+.BI \-\-position " SIDE"
+left or right of the other screens
+.TP
+.BI \-\-mbps " N"
+highest video rate, 40 by default
+.TP
+.BI \-\-size " F"
+picture size as a share of the panel, 0.25 to 1
+.SH SEE ALSO
+.BR ipad-control (1),
+/usr/share/doc/ipad-display/README.md

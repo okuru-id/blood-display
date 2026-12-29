@@ -1,0 +1,367 @@
+/// `ipad-display`: an iPad as a second screen for GNOME, through the OpenDisplay app.
+///
+/// SPDX-License-Identifier: GPL-3.0-only
+namespace ipad_display
+
+const USAGE: str = "ipad-display 0.5.1: use an iPad with the OpenDisplay app as a second GNOME screen
+
+  ipad-display doctor           check this computer, change nothing
+  ipad-display list             show the iPads on the cable and on the network
+  ipad-display run [options]    start (Ctrl+C stops it and removes the screen)
+
+options for run:
+  --usb               only over the cable
+  --wifi              only over the network, even with the cable in
+  --ipad NAME         which iPad on the network, by part of its name
+  --host ADDRESS      over the network to this IPv4 address, without looking for it
+  --fps N             pictures per second (60)
+  --refresh N         how often GNOME may redraw the screen (twice --fps)
+  --position SIDE     left or right of the other screens (auto: GNOME decides)
+  --mbps N            highest video rate (40)
+  --size F            picture size as a share of the panel, 0.25 to 1 (1)
+  --scale F           desktop scale (2 on a Retina iPad)
+  --capture HOW       auto, gpu or memory: how pictures leave GNOME (auto)
+  --encoder NAME      auto, nvenc, hevc or x264 (auto)
+  --gpu-convert       let the NVIDIA card convert the colours (faster, colours slightly off)
+  --pacing HOW        even or gap: how pictures are timed; gap is version 0.2.0's way (even)
+  --cursor-in-video   paint the cursor into the picture instead of sending it separately
+  --seconds N         stop after N seconds
+  --verbose           print everything the iPad reports
+"
+
+/// Reads the options after `run`.
+pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--gpu-convert" { o.gpu_convert = true; continue }
+        if a == "--cursor-in-video" { o.cursor_in_video = true; continue }
+        if a == "--usb" { o.via = "usb"; continue }
+        if a == "--wifi" { o.via = "wifi"; continue }
+        if a == "--events" { o.events = true; continue }
+        if a == "--verbose" { o.verbose = true; continue }
+        if i >= args.len() { fail Trouble.new("$a is unknown or needs a value (see ipad-display --help)") }
+        let v = args[i].clone()
+        i += 1
+        match a {
+            "--host" => o.host = move v,
+            "--ipad" => o.ipad = move v,
+            "--pacing" => {
+                if v != "even" && v != "gap" { fail Trouble.new("--pacing takes even or gap, not '$v'") }
+                o.pacing = move v
+            }
+            "--position" => {
+                if v != "auto" && v != "left" && v != "right" { fail Trouble.new("--position takes auto, left or right, not '$v'") }
+                o.position = move v
+            }
+            "--burst" => o.burst = share(a, v, 1.0, 60.0)?,
+            "--usbmuxd" => o.usbmuxd = move v,
+            "--encoder" => o.encoder = move v,
+            "--capture" => {
+                if v != "auto" && v != "gpu" && v != "memory" { fail Trouble.new("--capture takes auto, gpu or memory, not '$v'") }
+                o.capture = move v
+            }
+            "--fps" => o.fps = whole(a, v, 1, 240)?.to_u32(),
+            "--refresh" => o.refresh = whole(a, v, 1, 240)?.to_u32(),
+            "--mbps" => o.mbps = whole(a, v, 1, 500)?,
+            "--seconds" => o.seconds = whole(a, v, 1, 86400)?,
+            "--size" => o.size = share(a, v, 0.25, 1.0)?,
+            "--scale" => o.scale = share(a, v, 1.0, 4.0)?,
+            _ => fail Trouble.new("unknown option $a (see ipad-display --help)"),
+        }
+    }
+    move o
+}
+
+priv fn whole(name: str, v: str, lo: u64, hi: u64) -> u64 fails { Trouble } {
+    let n = std.num.parse_u64(v) ?? 0
+    if n < lo || n > hi { fail Trouble.new("$name takes a whole number from $lo to $hi, not '$v'") }
+    n
+}
+
+priv fn share(name: str, v: str, lo: f64, hi: f64) -> f64 fails { Trouble } {
+    let n = std.num.parse_f64(v) ?? 0.0
+    if !(n >= lo && n <= hi) { fail Trouble.new("$name takes a number from ${fixed(lo, 2)} to ${fixed(hi, 2)}, not '$v'") }
+    n
+}
+
+priv fn bus_address() -> str needs { std.sys.Env } {
+    std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "unix:path=${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/run/user/1000"}/bus"
+}
+
+/// Splits `address:port`; the app's own port when there is none.
+pub fn host_port(s: str) -> (str, u16) {
+    let cut = s.find(":") catch { NotFound { .. } => { return (s.clone(), APP_PORT) } }
+    let port = std.num.parse_u64(s[cut + 1..]) ?? 0
+    (s[..cut].clone(), if port > 0 && port < 65536 { port.to_u16() } else { APP_PORT })
+}
+
+priv fn dial(ip: str, port: u16) -> Pipe needs { Posix } fails { Trouble } {
+    open_tcp(ip, port, 4000) catch {
+        e => { fail Trouble.new("cannot reach the iPad at $ip: ${e.message()}. Is the OpenDisplay app open, and is the iPad on the same network?") }
+    }
+}
+
+/// Connects the way the options ask: a given address, else the cable, else the network.
+pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
+    if !o.host.is_empty() {
+        let at = host_port(o.host)
+        if !quiet { say("connecting to ${at.0} over the network") }
+        return dial(at.0, at.1)?
+    }
+    let cable = ""
+    let plugged = false
+    if o.via != "wifi" {
+        let got = try {
+            let devices = usb_devices(o.usbmuxd)?
+            if devices.len() == 0 { fail Trouble.new("no iPad on the cable: use a data cable, unlock the iPad and tap Trust") }
+            plugged = true
+            if !quiet { say("connecting to the iPad over the cable") }
+            usb_connect(o.usbmuxd, devices[0])?
+        }
+        match move got {
+            .Ok(p) => { return move p }
+            .Err(e) => {
+                if o.via == "usb" { fail e }
+                cable = e.what.clone()
+            }
+        }
+    }
+    let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(if cable.is_empty() { e.what } else { "$cable; and ${e.what}" }) } }
+    let .Some(pad) = pick_pad(pads, o.ipad) else {
+        let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
+        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open the OpenDisplay app, use the same Wi-Fi, or give the address with --host")
+    }
+    if !quiet { say("connecting to ${pad.name} (${pad.ip}) over the network${if pads.len() > 1 { "; choose another of the ${pads.len()} with --ipad" } else { "" }}") }
+    let p = dial(pad.ip, pad.port)?
+    // A cable that is in already did not work a moment ago, so only a new one is news.
+    p.watch = o.via == "auto" && !plugged
+    move p
+}
+
+/// Connects and waits for the iPad to introduce itself.
+pub fn greet(o: Options, quiet: bool) -> (Pipe, Hello) needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
+    let p = connect(o, quiet)?
+    p.set_nonblocking() catch { e => { p.close(); fail Trouble.new("cannot prepare the connection: ${e.message()}") } }
+    let hello = await_hello(mut p) catch { e => { p.close(); fail e } }
+    (move p, move hello)
+}
+
+/// Sessions one after another until the time is up or something here is broken.
+priv fn run(move o: Options) needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Trouble } {
+    let stop_at = if o.seconds > 0 { std.perf.now_ns() + o.seconds * 1_000_000_000 } else { 0 }
+    let address = bus_address()
+    let told = ""
+    while stop_at == 0 || std.perf.now_ns() < stop_at {
+        let linked = try greet(o, !told.is_empty())
+        match move linked {
+            .Err(e) => {
+                if e.what != told { say("waiting: ${e.what}") }
+                if !tell(o, state_event("waiting", e.what)) { return }
+                told = e.what.clone()
+                std.sys.Clock.sleep(std.time.millis(1000))
+            }
+            .Ok(both) => {
+                let (p, first) = move both
+                told = ""
+                if !p.peer.is_empty() && wifi_note(SYSTEM_BUS) is .Some(note) { say("wifi: $note") }
+                let hello = move first
+                let why = "time is up"
+                while true {
+                    match move run_screen(mut p, hello, o, address, stop_at)? {
+                        .Resized(n) => {
+                            say("screen: the iPad's picture changed size, rebuilding")
+                            hello = move n
+                        }
+                        .NoGpu(reason) => {
+                            say("capture: $reason; using shared memory instead")
+                            o.capture = "memory"
+                        }
+                        .Lost(reason) | .Left(reason) => {
+                            why = move reason
+                            break
+                        }
+                        .Cable => { break }
+                        .Done => { break }
+                    }
+                }
+                p.close()
+                say("session over: $why")
+                if !tell(o, state_event("ended", why)) { return }
+                std.sys.Clock.sleep(std.time.millis(500))
+            }
+        }
+    }
+}
+
+priv fn mark(ok: bool, what: str, detail: str) needs { std.sys.Stdio } {
+    say("${if ok { "ok  " } else { "FAIL" }} $what: $detail")
+}
+
+/// Checks each part on its own and says what is missing.
+priv fn doctor(o: Options) -> u8 needs { Posix, Pw, Av, AvField, AvTest, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let good = true
+    let bus = try Bus.open(bus_address())
+    match move bus {
+        .Err(e) => {
+            good = false
+            mark(false, "session bus", e.what)
+        }
+        .Ok(b) => {
+            let live = move b
+            let sc = mutter_version(mut live, SC, SC_PATH) ?? 0
+            let rd = mutter_version(mut live, RD, RD_PATH) ?? 0
+            if sc < 4 || rd < 1 { good = false }
+            mark(sc >= 4 && rd >= 1, "GNOME", "ScreenCast v$sc, RemoteDesktop v$rd (needs ScreenCast v4, GNOME 47 or newer)")
+            live.pipe.close()
+        }
+    }
+    let v = Av.avcodec_version()
+    say("     FFmpeg: libavcodec ${v >> 16}.${(v >> 8) & 255}.${v & 255}")
+    let any = false
+    for name in ["h264_nvenc", "hevc_nvenc", "libx264"] {
+        let r = try test_encoder(name)
+        match move r {
+            .Ok(text) => {
+                any = true
+                mark(true, name, text)
+            }
+            .Err(e) => mark(false, name, e.what),
+        }
+    }
+    if !any { good = false }
+    let reached = false
+    let cable = try {
+        let list = usb_devices(o.usbmuxd)?
+        if list.len() == 0 { fail Trouble.new("usbmuxd runs, but no iPad is on a cable") }
+        hello_over_usb(o.usbmuxd, list[0])?
+    }
+    match move cable {
+        .Ok(h) => {
+            reached = true
+            mark(true, "cable", about(h))
+        }
+        .Err(e) => say("--   cable: ${e.what}"),
+    }
+    say("     wifi: ${wifi_note(SYSTEM_BUS) ?? "this computer uses none, or NetworkManager does not say"}")
+    let found = try find_pads("", 2500)
+    match move found {
+        .Err(e) => say("--   network: ${e.what}"),
+        .Ok(pads) => {
+            if pads.len() == 0 { say("--   network: no iPad with the OpenDisplay app answered") }
+            for pad in pads {
+                let r = try {
+                    let p = dial(pad.ip, pad.port)?
+                    let h = await_hello(mut p) catch { e => { p.close(); fail e } }
+                    p.close()
+                    move h
+                }
+                match move r {
+                    .Ok(h) => {
+                        reached = true
+                        mark(true, "network", "${pad.name} at ${pad.ip}, ${about(h)}")
+                    }
+                    .Err(e) => mark(false, "network", "${pad.name}: ${e.what}"),
+                }
+            }
+        }
+    }
+    if !reached {
+        good = false
+        mark(false, "iPad", "open the OpenDisplay app on it, then use a cable or the same Wi-Fi")
+    }
+    say(if good { "ready: start it with 'ipad-display run'" } else { "not ready: see the FAIL lines above" })
+    if good { 0 } else { 1 }
+}
+
+priv fn about(h: Hello) -> str {
+    "${h.device}, panel ${h.width}x${h.height}, ${h.max_fps} Hz, protocol ${h.pv}, HEVC ${if h.hevc { "yes" } else { "no" }}, cursor port ${h.cursor_port}"
+}
+
+/// Shows what could be connected to; with `--events`, again and again until nobody listens.
+priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
+    while o.events {
+        let items: Vec<str> = []
+        for d in usb_devices(o.usbmuxd) ?? [] { items.push("{\"way\":\"usb\",\"id\":${quoted(d.udid)},\"name\":\"iPad\",\"ip\":\"\"}") }
+        // The cable is known at once; the network takes a moment.
+        for p in find_pads("", 1500) ?? [] { items.push("{\"way\":\"wifi\",\"id\":${quoted(p.id)},\"name\":${quoted(p.name)},\"ip\":${quoted("${p.ip}:${p.port}")}}") }
+        if !tell(o, "{\"ev\":\"pads\",\"list\":[${std.text.join(items, ",")}]}") { return 0 }
+        std.sys.Clock.sleep(std.time.millis(1500))
+    }
+    let n: u64 = 0
+    for d in usb_devices(o.usbmuxd) ?? [] {
+        n += 1
+        let _ = std.sys.Stdio.write_out_or_broken_pipe("cable    ${d.udid}\n") ?? false
+    }
+    for p in find_pads("", 2500) ?? [] {
+        n += 1
+        let _ = std.sys.Stdio.write_out_or_broken_pipe("network  ${p.ip}  ${p.name}\n") ?? false
+    }
+    if n == 0 { say("no iPad found: open the OpenDisplay app on it, then use a cable or the same Wi-Fi") }
+    if n == 0 { 1 } else { 0 }
+}
+
+priv fn hello_over_usb(socket: str, d: UsbDevice) -> Hello needs { Posix } fails { Trouble } {
+    let p = usb_connect(socket, d)?
+    let h = await_hello(mut p) catch { e => { p.close(); fail e } }
+    p.close()
+    move h
+}
+
+/// Encodes 30 gray pictures of iPad size and reports the time each took.
+priv fn test_encoder(name: str) -> str needs { Av, AvField, AvTest } fails { Trouble } {
+    let w: u32 = 2360
+    let h: u32 = 1640
+    let e = Encoder.open(name, EncoderOptions { width: w, height: h, fps: 60, bitrate: 40_000_000 })?
+    let made = AvTest.picture(w, h)
+    let f = FrameInfo { data: made, stride: w * 4, width: w, height: h, format: 1 }
+    let out = std.bytes.Bytes.new()
+    let convert: Vec<u64> = []
+    let encode: Vec<u64> = []
+    for i in 0..30u64 {
+        out.clear()
+        AvTest.shift(made, w, h, i.to_u32())
+        convert.push(e.prepare(f)? / 1000)
+        let c = e.finish(i * 16667, i == 0, mut out)?
+        encode.push(c.encode / 1000)
+    }
+    AvTest.release(made)
+    e.close()
+    "works, ${w}x$h: convert ${ms(percentile(convert, 50))} ms, encode ${ms(percentile(encode, 50))} ms"
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.Fs } {
+    let args = std.os.args()
+    let verb = if args.len() > 0 { args[0].clone() } else { "" }
+    let rest: Vec<str> = []
+    for i in 1..args.len() { rest.push(args[i].clone()) }
+    provide { Posix, Pw, Av, AvField, AvTest } {
+        try {
+            match verb {
+                "run" => {
+                    let o = parse_options(rest)?
+                    let watcher = Options { events: o.events }
+                    run(move o) catch { e => { let _ = tell(watcher, state_event("failed", e.what)); fail e } }
+                    0
+                }
+                "list" => list_pads(parse_options(rest)?),
+                "doctor" => doctor(parse_options(rest)?),
+                "-h" | "--help" | "help" => {
+                    say(USAGE)
+                    0
+                }
+                _ => {
+                    say(USAGE)
+                    2
+                }
+            }
+        } catch {
+            Trouble { what } => {
+                say("error: $what")
+                1
+            }
+        }
+    }
+}

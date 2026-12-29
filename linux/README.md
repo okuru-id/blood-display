@@ -1,0 +1,170 @@
+# ipad-display
+
+Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
+
+- **Layar tambahan**: iPad jadi layar kedua, lewat kabel atau Wi-Fi, dengan app **OpenDisplay** di iPad sebagai penerima.
+- **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
+
+Programnya ditulis dalam Blood. Versi 0.5.1, eksperimen.
+
+Bedanya layar tambahan ini dengan `od-sender`:
+
+- Posisi kursor dikirim terpisah dari video, jadi kursor tetap bergerak walau gambarnya diam.
+- Encoding di kartu NVIDIA lewat NVENC (`h264_nvenc`), dengan x264 sebagai cadangan.
+- Gambar yang sudah basi tidak diantrekan: yang dikirim selalu gambar terbaru, dengan ketukan tetap 60 Hz.
+- Di Wi-Fi, bitrate mengikuti kemampuan jaringan dan kursor lewat UDP.
+- Tiap 2 detik ada satu baris waktu per tahap, supaya sumber lambatnya kelihatan.
+
+## Memasang dan menjalankan
+
+Untuk Ubuntu 26.04 dengan GNOME (Wayland):
+
+```sh
+sudo apt install ./ipad-display_0.5.1_amd64.deb
+```
+
+Paket ini menggantikan paket `ipad-control`; iPad yang sudah dipasangkan tetap terpasang.
+
+Buka **iPad Display** dari menu aplikasi, lalu tekan **Sambungkan** di iPad yang ketemu, atau pindah ke **Kendali iPad**.
+Hanya satu mode yang jalan pada satu waktu. Menutup jendela meninggalkan ikonnya di system tray: dari sana kamu bisa
+menyambung, memutus, ganti mode, dan **Keluar**. Di Ubuntu ikon itu tampil lewat ekstensi AppIndicator bawaan. Tanpa tray,
+menutup jendela tidak memutus yang sedang jalan, dan aplikasinya berhenti kalau tidak ada yang jalan.
+
+Dari terminal:
+
+```sh
+ipad-display doctor
+ipad-display run
+```
+
+Tutup `od-sender` dulu, karena app di iPad hanya melayani satu pengirim. Ctrl+C menghentikan program
+dan GNOME langsung membuang layarnya. Letak layar diatur dengan `--position left` atau `right`, atau di
+Settings > Displays. Menghapusnya:
+`sudo apt remove ipad-display`.
+
+## Kendali iPad
+
+Tekan **Pasangkan iPad**, buka **Settings > Bluetooth** di iPad, dan ketuk nama laptopmu. Kode di jendela harus sama dengan kode di
+iPad: tekan **Cocok**, lalu **Pair** di iPad. Setelah itu cukup **Nyalakan**, lalu dorong kursor ke tepi layar.
+
+**Super+Shift+Esc** selalu mengembalikan kursor dan keyboard ke laptop. Keduanya juga kembali sendiri kalau iPad hilang, layar
+laptop terkunci, atau programnya berhenti. Kalau programnya macet, proses penjaga menghentikannya dalam 4 detik.
+
+**Kecepatan kursor** di jendela berlaku langsung, tanpa sambung ulang. Tracking Speed di iPad ikut berpengaruh; biarkan di
+posisi biasanya.
+
+iPad tidak memberi tahu letak kursornya, jadi letaknya dihitung; kadang kursor perlu didorong sedikit lagi untuk kembali. Ctrl jadi
+Command di iPad. Ketikan tidak pernah dicatat dan hanya dikirim ke iPad yang dipasangkan, lewat sambungan terenkripsi.
+Dari terminal: `ipad-control check`, `run`, dan `forget`; lihat `man ipad-control`.
+
+## Kabel atau Wi-Fi
+
+`run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad di jaringan (Bonjour).
+Kabel yang dicolok di tengah sesi Wi-Fi langsung dipakai, tanpa memindahkan jendela.
+
+| Pilihan | Artinya |
+|---|---|
+| `--usb` | hanya kabel |
+| `--wifi` | hanya jaringan, walau kabel terpasang |
+| `--ipad NAMA` | iPad yang mana, kalau ada beberapa |
+| `--host ALAMAT` | alamat IPv4 iPad, tanpa mencari; perlu kalau jaringan memblokir Bonjour |
+
+`ipad-display list` menampilkan iPad yang ketemu. Laptop dan iPad harus di jaringan yang sama, dan iPad
+harus mengizinkan OpenDisplay di Settings > Privacy & Security > Local Network.
+
+**Stream-nya tidak terenkripsi.** Siapa pun di jaringan yang sama bisa melihat gambarnya, jadi pakai Wi-Fi hanya
+di jaringan yang kamu percaya.
+
+## Membaca baris waktu
+
+```
+new 60 fps of 110 from GNOME, beat 16.7/17.4 uneven 2%, repeats 0 | cursor 110/s gap 8.4/16.8/17.0 | ms p50/p95: pace 16.7/17.1 gnome 0.9/1.4 gpu 2.5/4.0 wait ...
+```
+
+(Angkanya contoh.) Tiap pasangan adalah nilai tengah dan persentil ke-95, dalam milidetik.
+
+| Kolom | Artinya |
+|---|---|
+| `new ... of ...` | gambar baru yang dikirim, dari gambar yang dibuat GNOME; GNOME hanya menggambar kalau ada yang berubah |
+| `beat ... uneven` | jeda antar gambar yang dikirim, dan berapa persen yang meleset lebih dari 4 ms; targetnya 16.7 |
+| `cursor ... gap` | gerakan kursor per detik, dan jeda antar gerakan (tengah, p95, terbesar) |
+| `pace` | jeda antar gambar saat GNOME sibuk; 40 ms berarti paling cepat 25 fps |
+| `gnome` | GNOME menyalin gambarnya |
+| `gpu` | menunggu kartu grafis selesai menggambar |
+| `wait` | gambar menunggu giliran; besar berarti kabel atau encoder kewalahan |
+| `convert` | membaca gambar dan mengubah RGB ke YUV di CPU |
+| `encode` | NVENC atau x264 |
+| `send` | sampai usbmuxd mengambil semua byte |
+
+`repeats` adalah gambar diam yang dikirim ulang supaya tajam. `skipped` adalah gambar yang tidak dikirim karena
+sudah ada yang lebih baru; GNOME menggambar dua kali lebih sering dari video, jadi separuhnya wajar. `lost` adalah
+gambar yang diganti PipeWire sebelum sempat diambil, dan selalu disusul gambar yang lebih baru.
+
+Di Wi-Fi ada baris kedua:
+
+```
+net: rtt 6.1 ms (best 2.0)  resent 3  pictures held back 4%  limit 20.0 Mbps  cursor udp
+```
+
+`rtt` besar atau `resent` yang terus naik berarti jaringannya yang lambat. `pictures held back` adalah gambar yang harus
+menunggu jaringan; `limit` turun kalau itu sering terjadi dan naik lagi pelan-pelan. Kalau semuanya kecil tapi tetap
+terasa lambat, sumbernya di tahap lain pada baris di atasnya.
+
+Baris `capture:` menyebut jalur gambarnya. `GPU buffers` berarti GNOME cukup menyalin di kartu grafis.
+`shared memory` berarti GNOME menggambar ulang lalu membaca balik tiap gambar, yang jauh lebih lambat dan
+menahan seluruh desktop selama itu. Paksa salah satu dengan `--capture gpu` atau `--capture memory`.
+
+Baris `ipad:` berasal dari app di iPad; `e2e50` adalah jeda dari layar sampai tampil.
+
+## Membangun dari sumber
+
+Butuh Blood 0.0.26 (versinya dikunci di `package.blood`) dan:
+
+```sh
+sudo apt install -y clang lld libpipewire-0.3-dev libavcodec-dev libavutil-dev libswscale-dev libadwaita-1-dev libei-dev
+blood test
+blood build --release -o ipad-display
+(cd gui && blood test && blood build --release -o ipad-display-gui)
+(cd control && blood test && blood build --release -o ipad-control)
+packaging/build-deb.sh        # butuh dpkg-dev
+```
+
+## Isi
+
+| Berkas | Isi |
+|---|---|
+| `main.blood` | perintah, `doctor`, sambung ulang |
+| `session.blood` | satu sesi: gambar, kursor, sentuhan, catatan waktu |
+| `wire.blood` | protokol OpenDisplay dan PNG kursor |
+| `usbmux.blood` | kabel |
+| `discover.blood` | mencari iPad di jaringan (mDNS) |
+| `net.blood` | bitrate yang mengikuti jaringan, kursor UDP, info Wi-Fi |
+| `dbus.blood`, `mutter.blood` | klien D-Bus dan layar virtual GNOME |
+| `encoder.blood`, `capture.blood`, `sys.blood` | FFmpeg, PipeWire, dan libc lewat FFI |
+| `c/pw.c` | shim C: PipeWire memakai callback dan fungsi inline di header |
+| `c/av.c` | shim C: isi struct FFmpeg yang letaknya berubah antar versi |
+| `layout.blood` | letak layar iPad di samping layar lain |
+| `gui/` | jendela aplikasi: logika dalam Blood, GTK dan libadwaita lewat FFI, `gui/c/gui.c` untuk callback, `gui/c/tray.c` untuk ikon tray |
+| `control/` | program `ipad-control`: Bluetooth lewat BlueZ, tepi layar lewat GNOME, proses penjaga. Disalin dari sumbernya sendiri dengan `packaging/take-control.sh`, tanpa perubahan |
+| `packaging/` | paket .deb |
+| `tests/` | iPad tiruan, sumber gambar GPU tiruan, dan sesi GNOME tanpa layar |
+
+## Yang sudah dan belum diuji
+
+Di laptop dan iPad sungguhan (sampai versi 0.3.0): kabel, Wi-Fi, NVENC, jalur `GPU buffers`, kursor terpisah. Kendali iPad
+sebelum 0.5.1: kursornya sampai di iPad, tapi terlalu cepat.
+
+Di Ubuntu 26.04 dengan GNOME Shell 50.1 tanpa layar dan iPad tiruan: gambar, warna, sentuhan, rotasi, ketukan 60 Hz,
+mencari iPad di jaringan kedua, jaringan dibatasi 12 Mbps, UDP yang tidak pernah dijawab, sambungan putus lalu kembali,
+pindah dari jaringan ke kabel, pasang dan hapus paket, jendela aplikasi, letak layar kiri dan kanan, dan ikon tray. Untuk
+Kendali iPad, dengan BlueZ tiruan: pairing lewat jendela, menyeberang dan kembali, Super+Shift+Esc, iPad hilang, Bluetooth mati,
+program macet atau mati, jendela mati, dan pindah antar mode.
+
+Belum: jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
+dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi melambat.
+
+## Lisensi
+
+GPL-3.0 (lihat `LICENSE`), karena protokol dan urutan panggilan ke GNOME mengikuti kode
+[OpenDisplay](https://github.com/peetzweg/opendisplay), Copyright (c) 2026 Philip Poloczek. Cara jadi keyboard Bluetooth LE
+lewat BlueZ dipelajari dari [Pangaea](https://github.com/tawheedmm/pangaea) dan [Side Control](https://github.com/Rakura-cloud/side-control).

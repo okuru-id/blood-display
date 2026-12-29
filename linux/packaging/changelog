@@ -1,0 +1,37 @@
+ipad-display (0.5.1) resolute; urgency=medium
+
+  * iPad control: the pointer is no longer sped up twice, by GNOME and by the
+    iPad, which made it far too fast with a mouse (ipad-control 0.2.0).
+  * The pointer's speed is a slider that counts at once. It starts in the
+    middle; the choice made in 0.5.0 meant another speed and is not kept.
+
+ -- ipad-display <noreply@localhost>  Tue, 29 Dec 2026 10:10:00 +0000
+
+ipad-display (0.5.0) resolute; urgency=medium
+
+  * The iPad control mode is part of the app: the laptop's pointer and keyboard
+    cross to the iPad over Bluetooth. Pairing happens in the window. One mode
+    runs at a time. Replaces the package ipad-control and keeps its pairing.
+  * An icon in the system tray with status, connect, disconnect, both modes, and
+    quit. Closing the window leaves the icon there.
+
+ -- ipad-display <noreply@localhost>  Tue, 29 Dec 2026 09:45:00 +0000
+
+ipad-display (0.4.0) resolute; urgency=medium
+
+  * A window, iPad Display, with an entry in the app menu: shows the iPads
+    found, connects, and holds the settings.
+  * --position puts the iPad's screen left or right of the others.
+
+ -- ipad-display <noreply@localhost>  Tue, 29 Dec 2026 08:45:00 +0000
+
+ipad-display (0.3.0) resolute; urgency=medium
+
+  * Wi-Fi: finds the iPad by itself, follows the network with the bit rate,
+    sends the pointer over UDP, and moves to the cable when it is plugged in.
+  * A connection that breaks for a moment keeps the screen and its windows.
+  * Pictures leave on a steady beat that fits the iPad's refresh.
+  * New commands and options: list, --wifi, --usb, --ipad, --pacing.
+  * First version as a Debian package.
+
+ -- ipad-display <noreply@localhost>  Tue, 29 Dec 2026 08:30:00 +0000

@@ -1,0 +1,15 @@
+/// Lends this computer's pointer and keyboard to an iPad, over Bluetooth, across the screen edge.
+Package {
+    name: "ipad_control"
+    version: "0.2.0"
+    toolchain: "0.0.26"
+    entry: "ipad_control.main"
+    ffi: Ffi {
+        symbols: ["socket", "connect", "poll", "read", "send", "write", "close", "getuid", "ic_*", "ei_*"]
+        linux: Link {
+            c_sources: ["c/fd.c"]
+            c_flags: ["-std=gnu11", "-O2", "-Wall", "-Wextra"]
+            libs: ["ei"]
+        }
+    }
+}

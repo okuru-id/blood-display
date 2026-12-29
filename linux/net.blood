@@ -1,0 +1,188 @@
+/// What a radio link needs and a cable does not: a bit rate that follows the network, cursor positions
+/// that do not wait behind video, and a word about the Wi-Fi itself.
+namespace ipad_display
+
+/// Chooses the video's highest bit rate from how the network keeps up.
+///
+/// A picture that must wait for the previous one to leave is a sign of too much; a while without any is a
+/// sign of room. Every change costs a keyframe on NVENC, so changes are few and not small.
+pub struct Rate {
+    /// Bits per second allowed now.
+    pub bps: u64
+    top: u64
+    floor: u64
+    adapt: bool
+    /// Pictures sent and pictures that had to wait, since the last look.
+    sent: u64
+    waited: u64
+    /// Bytes taken by the other end while there was something to take, and for how long.
+    bytes: u64
+    busy_ns: u64
+    look_at: u64
+    changed_at: u64
+    /// Whether the previous look saw some waiting.
+    strained: bool
+    /// How long all must be well before trying more; grows when trying more fails.
+    patience: u64
+    raised: bool
+}
+
+const LOOK_NS: u64 = 500_000_000
+const FLOOR_BPS: u64 = 3_000_000
+const FIRST_WIFI_BPS: u64 = 20_000_000
+
+pub fn Rate.new(top: u64, adapt: bool, now: u64) -> Rate {
+    Rate {
+        bps: if adapt { std.num.min(top, FIRST_WIFI_BPS) } else { top },
+        top, floor: std.num.min(FLOOR_BPS, top), adapt,
+        sent: 0, waited: 0, bytes: 0, busy_ns: 0, look_at: now + LOOK_NS, changed_at: now,
+        strained: false, patience: 3_000_000_000, raised: false,
+    }
+}
+
+/// True when `bps` changed.
+pub fn Rate.look(mut r: Rate, now: u64) -> bool {
+    if now < r.look_at { return false }
+    let before = r.bps
+    let all = r.sent + r.waited
+    let share = if all == 0 { 0 } else { r.waited * 100 / all }
+    // What the network really carried, when it was busy long enough to tell.
+    let carried = if r.busy_ns > 100_000_000 { r.bytes * 8 * 1000 / (r.busy_ns / 1_000_000) } else { r.bps }
+    if r.adapt && all >= 5 {
+        // What waited in line before the last cut says nothing about the new rate.
+        let settling = !r.raised && r.changed_at > LOOK_NS && now - r.changed_at < 2 * LOOK_NS
+        if share > 50 || (share > 15 && r.strained && !settling) {
+            r.bps = std.num.max(std.num.max(std.num.min(carried, r.bps) * 3 / 4, r.bps / 2), r.floor)
+            r.patience = if r.raised { std.num.min(r.patience * 2, 30_000_000_000) } else { r.patience }
+            r.raised = false
+            if r.bps == before { r.changed_at = now }
+        } else if share > 5 {
+            r.changed_at = std.num.max(r.changed_at, now - r.patience / 2)
+        } else if now - r.changed_at > r.patience && r.bps < r.top && r.bytes * 8 * 2 > r.bps / 4 {
+            // Only when at least a quarter of the allowance is in use: a still desktop proves nothing.
+            r.bps = std.num.min(r.bps * 5 / 4, r.top)
+            r.raised = true
+        }
+        r.strained = share > 15
+    }
+    if r.bps != before { r.changed_at = now }
+    r.sent = 0
+    r.waited = 0
+    r.bytes = 0
+    r.busy_ns = 0
+    r.look_at = now + LOOK_NS
+    r.bps != before
+}
+
+/// The way cursor positions take: UDP once the iPad confirmed it, the main connection until then.
+pub struct CursorPath {
+    fd: i32
+    to: std.bytes.Bytes
+    seq: u64
+    acked: bool
+    /// When the first datagram left; 0 = none yet.
+    first: u64
+    last: CursorInfo
+    last_at: u64
+    /// How often the last place is still to be said again: a lost datagram at the end of a movement
+    /// would leave the pointer short.
+    echoes: u64
+}
+
+pub fn CursorPath.new() -> CursorPath {
+    CursorPath { fd: -1, to: std.bytes.Bytes.new(), seq: 0, acked: false, first: 0, last: CursorInfo {}, last_at: 0, echoes: 0 }
+}
+
+/// Starts using `port` at `peer`, or stops when `port` is 0.
+pub fn CursorPath.offer(mut c: CursorPath, peer: str, port: u16) needs { Posix } {
+    if c.fd >= 0 && port != 0 { return }
+    c.close()
+    if peer.is_empty() || port == 0 { return }
+    c.to = inet_addr(peer, port) catch { _ => { return } }
+    c.fd = open_udp() catch { _ => { return } }
+    // Expedited forwarding: Wi-Fi puts these few bytes ahead of ordinary traffic.
+    let _ = Posix.setsockopt(c.fd, 0, 1, [184, 0, 0, 0], 4) ?? 0
+    c.acked = false
+    c.first = 0
+}
+
+pub fn CursorPath.close(mut c: CursorPath) needs { Posix } {
+    if c.fd >= 0 { let _ = Posix.close(c.fd) }
+    c.fd = -1
+    c.acked = false
+}
+
+pub fn CursorPath.confirm(mut c: CursorPath) { if c.fd >= 0 { c.acked = true } }
+
+pub fn CursorPath.name(c: CursorPath) -> str { if c.fd >= 0 && c.acked { "udp" } else { "tcp" } }
+
+/// Sends one position.
+pub fn CursorPath.send(mut c: CursorPath, mut link: Pipe, at: CursorInfo, w: u32, t: u32) needs { Posix } {
+    let now = std.perf.now_ns()
+    if c.fd >= 0 && !c.acked && c.first > 0 && now - c.first > 4_000_000_000 { c.close() }
+    if c.fd >= 0 || c.seq > 0 { c.seq += 1 }
+    let text = cursor_message(at, w, t, c.seq)
+    if c.fd >= 0 {
+        if c.first == 0 { c.first = now }
+        let _ = Posix.sendto(c.fd, std.bytes.of_str(text), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
+        c.last = at
+        c.last_at = now
+        c.echoes = 2
+    }
+    if c.fd < 0 || !c.acked { put_json(mut link.out, text) }
+}
+
+/// Says the last position again when the pointer has come to rest.
+pub fn CursorPath.settle(mut c: CursorPath, now: u64, w: u32, t: u32) needs { Posix } {
+    if c.echoes == 0 || c.fd < 0 || now < c.last_at + 40_000_000 { return }
+    c.echoes -= 1
+    c.last_at = now
+    c.seq += 1
+    let _ = Posix.sendto(c.fd, std.bytes.of_str(cursor_message(c.last, w, t, c.seq)), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
+}
+
+const NM: str = "org.freedesktop.NetworkManager"
+const NM_PATH: str = "/org/freedesktop/NetworkManager"
+
+/// This computer's Wi-Fi in a few words, or `.None` when it uses none or cannot tell.
+pub fn wifi_note(address: str) -> Option<str> needs { Posix } {
+    let r = try {
+        let bus = Bus.open(address)?
+        let note = read_wifi(mut bus) catch { e => { bus.pipe.close(); fail e } }
+        bus.pipe.close()
+        move note
+    }
+    match move r { .Ok(n) => move n, .Err(_) => .None }
+}
+
+pub const SYSTEM_BUS: str = "unix:path=/run/dbus/system_bus_socket"
+
+priv fn read_wifi(mut bus: Bus) -> Option<str> needs { Posix } fails { Trouble } {
+    let list = bus.call(NM, NM_PATH, NM, "GetDevices", "", Wr.new())?
+    let end = list.array(4)?
+    while list.at < end {
+        let dev = list.string()?
+        let kind = get_property(mut bus, NM, dev, "$NM.Device", "DeviceType")?
+        if kind.u32()? != 2 { continue }
+        let state = get_property(mut bus, NM, dev, "$NM.Device", "State")?
+        if state.u32()? != 100 { continue }
+        let rate = get_property(mut bus, NM, dev, "$NM.Device.Wireless", "Bitrate")?
+        let kbps = rate.u32()?
+        let spot = get_property(mut bus, NM, dev, "$NM.Device.Wireless", "ActiveAccessPoint")?
+        let ap = spot.string()?
+        if ap == "/" { continue }
+        let freq = get_property(mut bus, NM, ap, "$NM.AccessPoint", "Frequency")?
+        let mhz = freq.u32()?
+        let power = get_property(mut bus, NM, ap, "$NM.AccessPoint", "Strength")?
+        return .Some(wifi_words(mhz, power.byte()?.to_u32(), kbps / 1000))
+    }
+    .None
+}
+
+/// Says band, signal and speed, and warns about the slow band.
+pub fn wifi_words(mhz: u32, signal: u32, mbps: u32) -> str {
+    let band = if mhz < 3000 { "2.4 GHz" } else if mhz < 5925 { "5 GHz" } else { "6 GHz" }
+    let s = "this computer is on $band, signal $signal%, link $mbps Mbps"
+    if mhz < 3000 { s.push(" (2.4 GHz is slow and crowded: use the 5 GHz network if there is one)") }
+    s
+}

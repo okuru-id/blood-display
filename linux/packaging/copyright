@@ -1,0 +1,22 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: ipad-display
+Comment: The iPad protocol and the order of calls to GNOME follow OpenDisplay
+ (https://github.com/peetzweg/opendisplay). How ipad-control (the directory
+ control/) is a Bluetooth LE keyboard through BlueZ was learned from Pangaea
+ (https://github.com/tawheedmm/pangaea) and Side Control
+ (https://github.com/Rakura-cloud/side-control), both GPL-3.0-or-later.
+
+Files: *
+Copyright: 2026 the ipad-display authors
+           2026 the ipad-control authors
+           2026 Philip Poloczek (OpenDisplay)
+License: GPL-3.0-only
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License, version 3.
+ .
+ This program is distributed in the hope that it will be useful, but WITHOUT
+ ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ .
+ On Debian and Ubuntu systems the full text is in
+ /usr/share/common-licenses/GPL-3.

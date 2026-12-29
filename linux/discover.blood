@@ -1,0 +1,256 @@
+/// Finds iPads on the network: a small mDNS (Bonjour) question-and-answer client.
+///
+/// Questions leave from an ordinary port, so answers come straight back here and the system's own mDNS
+/// service (Avahi) keeps its port.
+namespace ipad_display
+
+const SERVICE: str = "_opensidecar._tcp.local"
+const DNS_A: u16 = 1
+const DNS_PTR: u16 = 12
+const DNS_TXT: u16 = 16
+const DNS_SRV: u16 = 33
+
+/// An iPad that announced the OpenDisplay app.
+@derive(std.Eq, std.Show)
+pub struct Pad {
+    pub name: str
+    pub ip: str
+    pub port: u16
+    pub id: str
+}
+
+/// What the answers said so far. Names are kept as written, compared without case.
+pub struct Answers {
+    names: Vec<str>
+    /// Name, host, port.
+    places: Vec<(str, str, u16)>
+    hosts: Vec<(str, str)>
+    ids: Vec<(str, str)>
+}
+
+pub fn Answers.new() -> Answers { Answers { names: [], places: [], hosts: [], ids: [] } }
+
+/// Upper and lower case ASCII letters are the same in DNS.
+pub fn same_name(a: str, b: str) -> bool { lower(a) == lower(b) }
+
+pub fn lower(s: str) -> str {
+    let v: Vec<u8> = []
+    for c in std.bytes.of_str(s) { v.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+    std.text.from_utf8_lossy(v)
+}
+
+priv fn u16_at(d: [u8], at: u64) -> u64 { (d[at].to_u64() << 8) | d[at + 1].to_u64() }
+
+/// The labels of the name at `at`, and where the bytes after it begin. `.None` when it is broken.
+priv fn dns_name(d: [u8], start: u64) -> Option<(Vec<str>, u64)> {
+    let labels: Vec<str> = []
+    let at = start
+    let after: u64 = 0
+    // A compressed name points backwards; this many jumps means a loop.
+    for _ in 0..128 {
+        if at >= d.len() { return .None }
+        let n = d[at].to_u64()
+        if n == 0 {
+            if after == 0 { after = at + 1 }
+            return .Some((move labels, after))
+        }
+        if n >= 192 {
+            if at + 1 >= d.len() { return .None }
+            if after == 0 { after = at + 2 }
+            at = ((n & 63) << 8) | d[at + 1].to_u64()
+            continue
+        }
+        if n > 63 || at + 1 + n > d.len() { return .None }
+        labels.push(std.text.from_utf8_lossy(d[at + 1..at + 1 + n]))
+        at += 1 + n
+    }
+    .None
+}
+
+/// Labels as one string. A dot inside a device's name must not split it again, so 0x1F joins them.
+priv fn joined(labels: Vec<str>) -> str {
+    let s = ""
+    for i in 0..labels.len() {
+        if i > 0 { s.push("\x1f") }
+        s.push(labels[i])
+    }
+    s
+}
+
+/// Adds one packet's records. Broken packets are ignored from the broken place on.
+pub fn Answers.read(mut a: Answers, d: [u8]) {
+    if d.len() < 12 || (d[2] & 128) == 0 { return }
+    let at: u64 = 12
+    for _ in 0..u16_at(d, 4) {
+        let .Some(q) = dns_name(d, at) else { return }
+        at = q.1 + 4
+    }
+    for _ in 0..u16_at(d, 6) + u16_at(d, 8) + u16_at(d, 10) {
+        let .Some(owner) = dns_name(d, at) else { return }
+        at = owner.1
+        if at + 10 > d.len() { return }
+        let kind = u16_at(d, at).to_u16()
+        let ttl = u16_at(d, at + 4) + u16_at(d, at + 6)
+        let len = u16_at(d, at + 8)
+        at += 10
+        if at + len > d.len() { return }
+        let name = joined(owner.0)
+        // A lifetime of zero says goodbye.
+        if ttl > 0 {
+            if kind == DNS_PTR && same_name(name, joined(dotted(SERVICE))) {
+                if dns_name(d, at) is .Some(t) { a.add_name(joined(t.0)) }
+            }
+            if kind == DNS_SRV && len >= 7 {
+                if dns_name(d, at + 6) is .Some(t) { a.places.push((name.clone(), joined(t.0), u16_at(d, at + 4).to_u16())) }
+            }
+            if kind == DNS_A && len == 4 { a.hosts.push((name.clone(), "${d[at]}.${d[at + 1]}.${d[at + 2]}.${d[at + 3]}")) }
+            if kind == DNS_TXT { a.read_text(name, d[at..at + len]) }
+        }
+        at += len
+    }
+}
+
+priv fn Answers.add_name(mut a: Answers, name: str) {
+    for n in a.names { if same_name(n, name) { return } }
+    a.names.push(name.clone())
+}
+
+priv fn Answers.read_text(mut a: Answers, name: str, d: [u8]) {
+    let at: u64 = 0
+    while at < d.len() {
+        let n = d[at].to_u64()
+        if at + 1 + n > d.len() { return }
+        let kv = std.text.from_utf8_lossy(d[at + 1..at + 1 + n])
+        if kv.starts_with("id=") { a.ids.push((name.clone(), kv[3..].clone())) }
+        at += 1 + n
+    }
+}
+
+priv fn dotted(s: str) -> Vec<str> {
+    let v: Vec<str> = []
+    for p in s.split(".") { v.push(p.clone()) }
+    move v
+}
+
+/// The newest value stored under `name`.
+priv fn lookup(list: Vec<(str, str)>, name: str) -> Option<str> {
+    let i = list.len()
+    while i > 0 {
+        i -= 1
+        if same_name(list[i].0, name) { return .Some(list[i].1.clone()) }
+    }
+    .None
+}
+
+/// The iPads whose address is known, in the order they answered.
+pub fn Answers.pads(a: Answers) -> Vec<Pad> {
+    let out: Vec<Pad> = []
+    for n in a.names {
+        for p in a.places {
+            if !same_name(p.0, n) { continue }
+            if lookup(a.hosts, p.1) is .Some(ip) {
+                let cut = n.find("\x1f") catch { NotFound { .. } => n.len() }
+                out.push(Pad { name: n[..cut].clone(), ip: move ip, port: p.2, id: lookup(a.ids, n) ?? "" })
+                break
+            }
+        }
+    }
+    move out
+}
+
+/// The questions still open, as (name, record type).
+priv fn Answers.missing(a: Answers) -> Vec<(str, u16)> {
+    let out: Vec<(str, u16)> = [(joined(dotted(SERVICE)), DNS_PTR)]
+    for n in a.names {
+        let host = ""
+        for p in a.places { if same_name(p.0, n) { host = p.1.clone() } }
+        if host.is_empty() { out.push((n.clone(), DNS_SRV)); continue }
+        if lookup(a.hosts, host) is .None { out.push((move host, DNS_A)) }
+    }
+    move out
+}
+
+/// A packet asking `questions`, answers wanted by unicast.
+pub fn dns_query(questions: Vec<(str, u16)>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([0, 0, 0, 0])
+    b.push_u16_be(questions.len().to_u16())
+    b.push_bytes([0, 0, 0, 0, 0, 0])
+    for q in questions {
+        for label in q.0.split("\x1f") {
+            b.push_byte(label.len().to_u8())
+            b.push_str(label)
+        }
+        b.push_byte(0)
+        b.push_u16_be(q.1)
+        b.push_u16_be(32769)
+    }
+    move b
+}
+
+/// The computer's network cards, without the loopback.
+priv fn interfaces() -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let text = std.sys.Fs.read_text("/proc/net/dev") catch { _ => { return move out } }
+    for line in text.split("\n") {
+        let cut = line.find(":") catch { NotFound { .. } => { continue } }
+        let name = line[..cut].trim()
+        if name != "lo" { out.push(name) }
+    }
+    move out
+}
+
+/// Asks every network for iPads until `timeout_ms` passes, or one that fits `want` has answered and the
+/// others had a moment to do the same.
+pub fn find_pads(want: str, timeout_ms: u64) -> Vec<Pad> needs { Posix, std.sys.Fs } fails { Trouble } {
+    let fd = open_udp() catch { e => { fail Trouble.new("cannot open a network socket: ${e.message()}") } }
+    defer { let _ = Posix.close(fd) }
+    let to = inet_addr("224.0.0.251", 5353) catch { e => { fail Trouble.new(e.message()) } }
+    let a = Answers.new()
+    let start = std.perf.now_ns()
+    let deadline = start + timeout_ms * 1_000_000
+    let ask_at = start
+    let wait: u64 = 250_000_000
+    let buf = Vec.filled<u8>(9000, 0)
+    let sent = false
+    let known: u64 = 0
+    while std.perf.now_ns() < deadline {
+        let now = std.perf.now_ns()
+        // A new name brings a new question, which should not wait for the next round.
+        if now >= ask_at || a.names.len() > known {
+            known = a.names.len()
+            let q = dns_query(a.missing())
+            for name in interfaces() {
+                let index = Posix.if_nametoindex(cstr(name))
+                if index == 0 { continue }
+                // struct ip_mreqn: group, own address, interface index.
+                let via = std.bytes.Bytes.new()
+                via.push_bytes([0, 0, 0, 0, 0, 0, 0, 0])
+                via.push_u32_le(index)
+                let _ = Posix.setsockopt(fd, 0, 32, via.view_of(), 12) ?? 0
+                let n = Posix.sendto(fd, q.view_of(), MSG_NOSIGNAL, to.view_of(), 16) ?? 0
+                if n > 0 { sent = true }
+            }
+            ask_at = now + wait
+            wait = std.num.min(wait * 2, 1_000_000_000)
+        }
+        if wait_fd(fd, POLLIN, 50) {
+            let n = Posix.read(fd, mut buf) ?? 0
+            if n > 0 { a.read(buf.view_of()[0..n.to_u64()]) }
+            continue
+        }
+        // Quiet now: enough if everyone who answered is complete.
+        if now - start > 300_000_000 && a.missing().len() == 1 && pick_pad(a.pads(), want) is .Some(_) { break }
+    }
+    if !sent { fail Trouble.new("this computer is not on a network") }
+    a.pads()
+}
+
+/// The first iPad whose name contains `want`, or whose id is `want`; any iPad when `want` is empty.
+pub fn pick_pad(pads: Vec<Pad>, want: str) -> Option<Pad> {
+    let w = lower(want)
+    for p in pads {
+        if w.is_empty() || lower(p.name).contains(w) || lower(p.id) == w { return .Some(p.clone()) }
+    }
+    .None
+}

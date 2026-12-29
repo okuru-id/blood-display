@@ -1,0 +1,233 @@
+/// The few POSIX calls the sender needs, and a buffered non-blocking byte pipe on top of them.
+namespace ipad_display
+
+@derive(Copy)
+@repr(C)
+pub struct PollFd { pub fd: i32, pub events: i16, pub revents: i16 }
+
+pub const POLLIN: i16 = 1
+pub const POLLOUT: i16 = 4
+pub const POLLERR: i16 = 8
+pub const POLLHUP: i16 = 16
+
+/// libc, called directly.
+pub extern service Posix {
+    fn socket(domain: i32, ty: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket"
+    fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn poll(mut fds: [PollFd], timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read"
+    fn send(fd: i32, buf: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn close(fd: i32) -> i32 = "close"
+    fn fcntl(fd: i32, cmd: i32, arg: i32) -> i32 fails { std.os.Errno } = "fcntl"
+    fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [u8], len: u32) -> i32 fails { std.os.Errno } = "setsockopt"
+    fn getsockopt(fd: i32, level: i32, name: i32, @ptr mut value: [u8], mut len: u32) -> i32 fails { std.os.Errno } = "getsockopt"
+    fn sendto(fd: i32, buf: [u8], flags: i32, @ptr addr: [u8], len: u32) -> i64 fails { std.os.Errno } = "sendto"
+    fn if_nametoindex(@ptr name: [u8]) -> u32 = "if_nametoindex"
+    fn ioctl(fd: i32, request: u64, ...mut value: i32) -> i32 fails { std.os.Errno } = "ioctl"
+    fn getuid() -> u32 = "getuid"
+}
+
+const AF_UNIX: i32 = 1
+const AF_INET: i32 = 2
+const SOCK_STREAM: i32 = 1
+const SOCK_CLOEXEC: i32 = 524288
+const O_NONBLOCK: i32 = 2048
+/// A peer that left is an error to handle, not a signal that kills the program.
+const MSG_NOSIGNAL: i32 = 16384
+const EINTR: i32 = 4
+const EAGAIN: i32 = 11
+const ECONNREFUSED: i32 = 111
+const EISCONN: i32 = 106
+const EINPROGRESS: i32 = 115
+const SOCK_DGRAM: i32 = 2
+
+/// Something went wrong, said in words for the person at the terminal.
+@derive(std.Eq)
+pub struct Trouble { pub what: str }
+
+pub fn Trouble.new(what: str) -> Trouble { Trouble { what: what.clone() } }
+
+/// A connected socket with a queue of bytes still to write and a buffer of bytes read.
+pub struct Pipe {
+    pub fd: i32
+    pub inb: std.bytes.Bytes
+    pub out: std.bytes.Bytes
+    out_at: u64
+    pub sent: u64
+    /// The other end's IPv4 address; empty on the cable.
+    pub peer: str = ""
+    /// Whether to look out for a cable during the session.
+    pub watch: bool = false
+}
+
+priv fn Pipe.of(fd: i32) -> Pipe {
+    Pipe { fd, inb: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), out_at: 0, sent: 0 }
+}
+
+/// A pipe to nowhere.
+pub fn Pipe.none() -> Pipe { Pipe.of(-1) }
+
+/// Connects to a Unix socket. A leading `@` names an abstract socket.
+pub fn open_unix(path: str, blocking: bool = true) -> Pipe needs { Posix } fails { std.os.Errno } {
+    let addr = std.bytes.Bytes.new()
+    addr.push_u16_le(AF_UNIX.to_u16())
+    let p: [u8] = path
+    if p.len() > 0 && p[0] == '@' {
+        addr.push_byte(0)
+        addr.push_bytes(p[1..])
+    } else {
+        addr.push_bytes(p)
+        addr.push_byte(0)
+    }
+    let fd = Posix.socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | (if blocking { 0 } else { O_NONBLOCK }), 0)?
+    try { let _ = connect_retry(fd, addr.view_of())? } catch { e => { let _ = Posix.close(fd); fail e } }
+    Pipe.of(fd)
+}
+
+/// A `sockaddr_in` for an IPv4 address such as `192.168.1.20`.
+pub fn inet_addr(host: str, port: u16) -> std.bytes.Bytes fails { std.os.Errno } {
+    let addr = std.bytes.Bytes.new()
+    addr.push_u16_le(AF_INET.to_u16())
+    addr.push_u16_be(port)
+    let n: u64 = 0
+    for part in host.split(".") {
+        let v = std.num.parse_u64(part) ?? 256
+        if v > 255 { fail std.os.Errno { code: 22 } }
+        addr.push_byte(v.to_u8())
+        n += 1
+    }
+    if n != 4 { fail std.os.Errno { code: 22 } }
+    for _ in 0..8 { addr.push_byte(0) }
+    move addr
+}
+
+/// Connects to an IPv4 address, giving up after `timeout_ms`.
+pub fn open_tcp(host: str, port: u16, timeout_ms: i32) -> Pipe needs { Posix } fails { std.os.Errno } {
+    let addr = inet_addr(host, port)?
+    let fd = Posix.socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | O_NONBLOCK, 0)?
+    try { finish_connect(fd, addr.view_of(), timeout_ms)? } catch { e => { let _ = Posix.close(fd); fail e } }
+    // TCP_NODELAY: small cursor messages must not wait for a full segment.
+    let _ = Posix.setsockopt(fd, 6, 1, [1, 0, 0, 0], 4) ?? 0
+    let p = Pipe.of(fd)
+    p.peer = host.clone()
+    move p
+}
+
+/// Starts a connection and waits for it. Asking twice tells how the first attempt went.
+priv fn finish_connect(fd: i32, addr: [u8], timeout_ms: i32) needs { Posix } fails { std.os.Errno } {
+    let first = try Posix.connect(fd, addr, addr.len().to_u32())
+    match first {
+        .Ok(_) => { return }
+        .Err(e) => if e.code != EINPROGRESS { fail e },
+    }
+    if !wait_fd(fd, POLLOUT, timeout_ms) { fail std.os.Errno { code: 110 } }
+    let second = try Posix.connect(fd, addr, addr.len().to_u32())
+    match second {
+        .Ok(_) => { return }
+        .Err(e) => if e.code != EISCONN { fail e },
+    }
+}
+
+/// A datagram socket whose reads never block.
+pub fn open_udp() -> i32 needs { Posix } fails { std.os.Errno } {
+    Posix.socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | O_NONBLOCK, 0)?
+}
+
+/// What the kernel knows about a TCP connection (`struct tcp_info`, whose layout is kernel ABI).
+@derive(Copy)
+pub struct TcpState {
+    /// Smoothed and smallest round trip, in microseconds.
+    pub rtt_us: u64 = 0
+    pub min_rtt_us: u64 = 0
+    /// Segments sent again since the connection began.
+    pub resent: u64 = 0
+}
+
+pub fn tcp_state(fd: i32) -> TcpState needs { Posix } {
+    let b = Vec.filled<u8>(256, 0)
+    let len: u32 = 256
+    let _ = Posix.getsockopt(fd, 6, 11, mut b, mut len) catch { _ => { return TcpState {} } }
+    TcpState {
+        rtt_us: read_u32_le(b, 68).to_u64(),
+        min_rtt_us: read_u32_le(b, 148).to_u64(),
+        resent: read_u32_le(b, 100).to_u64(),
+    }
+}
+
+priv fn connect_retry(fd: i32, addr: [u8]) -> i32 needs { Posix } fails { std.os.Errno } {
+    Posix.connect(fd, addr, addr.len().to_u32())?
+}
+
+pub fn Pipe.close(mut p: Pipe) needs { Posix } {
+    if p.fd >= 0 { let _ = Posix.close(p.fd) }
+    p.fd = -1
+}
+
+pub fn Pipe.set_nonblocking(p: Pipe) needs { Posix } fails { std.os.Errno } {
+    let _ = Posix.fcntl(p.fd, 4, O_NONBLOCK)?
+}
+
+/// Bytes queued and not yet accepted by the kernel.
+pub fn Pipe.pending(p: Pipe) -> u64 { p.out.len() - p.out_at }
+
+/// Bytes the kernel still holds because the other end has not taken them (SIOCOUTQ).
+pub fn Pipe.untaken(p: Pipe) -> u64 needs { Posix } {
+    let n: i32 = 0
+    let _ = Posix.ioctl(p.fd, 21521, mut n) ?? 0
+    p.pending() + std.num.max(n, 0).to_u64()
+}
+
+/// Writes what the kernel accepts now. False when the other end is gone.
+pub fn Pipe.flush(mut p: Pipe) -> bool needs { Posix } {
+    while p.out_at < p.out.len() {
+        let n = Posix.send(p.fd, p.out.view_range(p.out_at, p.out.len()), MSG_NOSIGNAL) catch {
+            std.os.Errno { code } => {
+                if code == EINTR { continue }
+                return code == EAGAIN
+            }
+        }
+        p.out_at += n.to_u64()
+        p.sent += n.to_u64()
+    }
+    p.out.clear()
+    p.out_at = 0
+    true
+}
+
+/// Reads what is there now into `inb`. False when the other end is gone.
+pub fn Pipe.fill(mut p: Pipe) -> bool needs { Posix } {
+    let chunk = Vec.filled<u8>(65536, 0)
+    let n = Posix.read(p.fd, mut chunk) catch {
+        std.os.Errno { code } => { return code == EINTR || code == EAGAIN }
+    }
+    if n == 0 { return false }
+    p.inb.push_bytes(chunk.view_of()[0..n.to_u64()])
+    true
+}
+
+/// Waits until `fd` is ready for `events`; false on timeout.
+pub fn wait_fd(fd: i32, events: i16, timeout_ms: i32) -> bool needs { Posix } {
+    let fds: [PollFd; 1] = [PollFd { fd, events, revents: 0 }]
+    let n = Posix.poll(mut fds, timeout_ms) ?? 0
+    n > 0
+}
+
+/// Reads until `inb` holds `want` bytes, giving up after `timeout_ms`.
+pub fn Pipe.fill_until(mut p: Pipe, want: u64, timeout_ms: u64) -> bool needs { Posix } {
+    let deadline = std.perf.now_ns() + timeout_ms * 1_000_000
+    while p.inb.len() < want {
+        let now = std.perf.now_ns()
+        if now >= deadline { return false }
+        if !wait_fd(p.fd, POLLIN, ((deadline - now) / 1_000_000 + 1).to_i32()) { return false }
+        if !p.fill() { return false }
+    }
+    true
+}
+
+pub fn read_u32_le(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+pub fn read_u32_be(b: [u8], at: u64) -> u32 {
+    b[at + 3].to_u32() | (b[at + 2].to_u32() << 8) | (b[at + 1].to_u32() << 16) | (b[at].to_u32() << 24)
+}

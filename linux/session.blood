@@ -1,0 +1,611 @@
+/// One session with the iPad: a virtual screen, its pictures encoded and sent, its cursor sent beside
+/// them, and touches coming back. One thread does it all, so nothing waits behind a lock or a queue.
+namespace ipad_display
+
+pub struct Options {
+    /// An IPv4 address, with or without `:port`; empty = look for the iPad.
+    pub host: str = ""
+    /// Which way to take: auto, usb or wifi.
+    pub via: str = "auto"
+    /// Part of the iPad's name, or its id, when there are several on the network.
+    pub ipad: str = ""
+    pub usbmuxd: str = "/var/run/usbmuxd"
+    pub fps: u32 = 60
+    /// How often GNOME may redraw the virtual screen; 0 = twice `fps`.
+    pub refresh: u32 = 0
+    pub mbps: u64 = 40
+    /// Picture size as a share of the iPad's panel.
+    pub size: f64 = 1.0
+    /// Desktop scale; 0 = 2 on a Retina panel, less when `size` shrinks the picture.
+    pub scale: f64 = 0.0
+    pub encoder: str = "auto"
+    /// How pictures leave GNOME: auto, gpu (dmabuf) or memory (shared memory).
+    pub capture: str = "auto"
+    pub gpu_convert: bool = false
+    pub cursor_in_video: bool = false
+    /// `even` keeps to a steady beat; `gap` is 0.2.0's rule, for comparing.
+    pub pacing: str = "even"
+    /// The largest single picture, in pictures' worth of the bit rate; 0 = by connection.
+    pub burst: f64 = 0.0
+    pub verbose: bool = false
+    /// Where the screen goes: auto (GNOME decides), left or right of the others.
+    pub position: str = "auto"
+    /// Report what happens as JSON lines on standard output, for the window (gui/).
+    pub events: bool = false
+    /// Stop after this many seconds; 0 = never.
+    pub seconds: u64 = 0
+}
+
+pub enum Outcome {
+    /// The iPad turned, or its window changed size.
+    Resized(Hello),
+    /// The connection broke, and why; the iPad may be back in a moment.
+    Lost(str),
+    /// The iPad said goodbye.
+    Left(str),
+    /// The cable was plugged in while on Wi-Fi.
+    Cable,
+    /// GNOME's GPU buffers cannot be read here, and why.
+    NoGpu(str),
+    /// The time asked for is up.
+    Done,
+}
+
+/// Timings of one report period, in microseconds.
+pub struct Timings {
+    pace: Vec<u64>, gnome: Vec<u64>, gpu: Vec<u64>, wait: Vec<u64>, convert: Vec<u64>, encode: Vec<u64>, send: Vec<u64>
+    bytes: u64, cursors: u64, keys: u64, skipped: u64, pictures: u64, fresh: u64, since: u64
+    cursor_gap: Vec<u64>, last_cursor: u64
+    /// Time between two new pictures sent, and how many of those were off the beat.
+    beat: Vec<u64>, uneven: u64
+    offered: u64, waited: u64
+}
+
+pub fn Timings.new(now: u64) -> Timings {
+    Timings {
+        pace: [], gnome: [], gpu: [], wait: [], convert: [], encode: [], send: [],
+        bytes: 0, cursors: 0, keys: 0, skipped: 0, pictures: 0, fresh: 0, since: now,
+        cursor_gap: [], last_cursor: 0, beat: [], uneven: 0, offered: 0, waited: 0,
+    }
+}
+
+/// The value below which `p` percent of `v` lies.
+pub fn percentile(v: Vec<u64>, p: u64) -> u64 {
+    if v.len() == 0 { return 0 }
+    let s = v.clone()
+    s.sort()
+    s[(s.len() - 1) * p / 100]
+}
+
+priv fn ms(us: u64) -> str { fixed(us.to_f64() / 1000.0, 1) }
+priv fn pair(v: Vec<u64>) -> str { "${ms(percentile(v, 50))}/${ms(percentile(v, 95))}" }
+
+priv fn per(v: u64, secs: f64) -> str { fixed(v.to_f64() / secs, 0) }
+
+/// One line saying where the time went. Pairs are the middle and the 95th percentile.
+///
+/// `beat` is the time between two pictures sent and `uneven` the share more than 4 ms off; `pace` is the time between two pictures while GNOME was busy, `gnome` its own copying, `gpu` the wait
+/// for the graphics card to finish; everything after that is this program and the cable.
+pub fn Timings.line(t: Timings, now: u64, lost: u64) -> str {
+    let secs = (now - t.since).to_f64() / 1.0e9
+    let n = t.encode.len()
+    let kb = if n == 0 { 0 } else { t.bytes / n / 1024 }
+    let off = if t.beat.len() == 0 { 0 } else { t.uneven * 100 / t.beat.len() }
+    "new ${per(t.fresh, secs)} fps of ${per(t.pictures, secs)} from GNOME, beat ${pair(t.beat)} uneven $off%, repeats ${n - t.fresh} | cursor ${per(t.cursors, secs)}/s gap ${pair(t.cursor_gap)}/${ms(percentile(t.cursor_gap, 100))} | ms p50/p95: pace ${pair(t.pace)} gnome ${pair(t.gnome)} gpu ${pair(t.gpu)} wait ${pair(t.wait)} convert ${pair(t.convert)} encode ${pair(t.encode)} send ${pair(t.send)} | $kb KB/frame ${fixed(t.bytes.to_f64() * 8.0 / 1.0e6 / secs, 1)} Mbps | skipped ${t.skipped} lost $lost keyframes ${t.keys}"
+}
+
+/// Tells the window one thing. False when nobody listens any more.
+pub fn tell(o: Options, json: str) -> bool needs { std.sys.Stdio } {
+    if !o.events { return true }
+    std.sys.Stdio.write_out_or_broken_pipe("$json\n") ?? false
+}
+
+/// Text as a JSON string.
+pub fn quoted(s: str) -> str {
+    let out: Vec<u8> = ['"']
+    for c in std.bytes.of_str(s) {
+        if c == '"' || c == '\\' { out.push('\\') }
+        if c >= 32 { out.push(c) } else { out.push(' ') }
+    }
+    out.push('"')
+    std.text.from_utf8_lossy(out)
+}
+
+pub fn state_event(state: str, why: str) -> str { "{\"ev\":\"$state\",\"why\":${quoted(why)}}" }
+
+pub fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+/// A time that does not come.
+const NEVER: u64 = 18_446_744_073_709_551_615
+
+/// A conversion slower than this means the GPU buffers are not cached for the CPU.
+const SLOW_READ_US: u64 = 15_000
+
+/// Waits for the iPad's `hello`.
+pub fn await_hello(mut link: Pipe) -> Hello needs { Posix } fails { Trouble } {
+    let deadline = std.perf.now_ns() + 6_000_000_000
+    while std.perf.now_ns() < deadline {
+        while take_frame(mut link.inb)? is .Some(d) {
+            if parse_message(d) is .Hello(h) { return h.clone() }
+        }
+        if wait_fd(link.fd, POLLIN, 250) && !link.fill() {
+            fail Trouble.new("the iPad closed the connection before saying hello: open the OpenDisplay app and keep it on screen")
+        }
+    }
+    fail Trouble.new("the iPad did not say hello within 6 s: open the OpenDisplay app and keep it on screen")
+}
+
+/// Opens the encoder asked for, or the best one that works.
+pub fn choose_encoder(o: Options, h: Hello, w: u32, t: u32, fps: u32, bps: u64, burst: f64) -> Encoder needs { Av, AvField, std.sys.Stdio } fails { Trouble } {
+    let names: Vec<str> = match o.encoder {
+        "auto" => ["h264_nvenc", "libx264"],
+        "hevc" => ["hevc_nvenc", "h264_nvenc", "libx264"],
+        "nvenc" => ["h264_nvenc"],
+        "x264" => ["libx264"],
+        _ => [o.encoder.clone()],
+    }
+    let last = ""
+    for name in names {
+        let hevc = name.starts_with("hevc")
+        if hevc && !h.hevc {
+            say("encoder: this iPad did not offer HEVC, using H.264")
+            continue
+        }
+        let opts = EncoderOptions { width: w, height: t, fps, bitrate: bps, hevc, gpu_convert: o.gpu_convert, burst }
+        let r = try Encoder.open(name, move opts)
+        match move r {
+            .Ok(e) => { return move e }
+            .Err(e) => {
+                say("encoder: ${e.what}")
+                last = e.what.clone()
+            }
+        }
+    }
+    fail Trouble.new("no encoder works: $last")
+}
+
+/// Runs the virtual screen until the iPad leaves, turns, or the time is up. A connection that breaks is
+/// made again behind the same screen, so windows stay where they are.
+pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u64) -> Outcome
+    needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { Trouble }
+{
+    let fps = std.num.max(std.num.min(o.fps, std.num.max(h.max_fps, 1)), 1)
+    let size = stream_size(h, o.size, fps)
+    let w = size.0
+    let t = size.1
+    let shrink = w.to_f64() / h.width.to_f64()
+    let scale = if o.scale > 0.0 { o.scale } else if h.scale >= 1.5 { quarter(2.0 * shrink) } else { 1.0 }
+    say("screen: iPad panel ${h.width}x${h.height}, streaming ${w}x$t at $fps fps, scale ${fixed(scale, 2)}")
+
+    let first = Rate.new(o.mbps * 1_000_000, !link.peer.is_empty(), 0)
+    // A single picture this large leaves in time for the next ones; quality is back within a few pictures.
+    let burst = if o.burst > 0.0 { o.burst } else if link.peer.is_empty() { 4.0 } else { 3.0 }
+    let enc = choose_encoder(o, h, w, t, fps, first.bps, burst)?
+    let codec = if enc.name.starts_with("hevc") { "hevc" } else { "h264" }
+    say("encoder: ${enc.name}, up to ${o.mbps} Mbps${if link.peer.is_empty() { "" } else { ", starting at ${first.bps / 1_000_000} and following the network" }}")
+
+    // GNOME drops a cursor step that comes a hair early for the screen's rate. At twice the video's rate
+    // the pointer still has a new place for every refresh of the iPad; the video keeps its own pace below.
+    // Reading back shared memory is too slow for that.
+    let hz = if o.refresh > 0 { o.refresh } else if o.capture == "memory" { fps + fps / 4 } else { fps * 2 }
+    let bus = Bus.open(address)?
+    let mode: u32 = if o.cursor_in_video { 1 } else { 2 }
+    let screen = Screen.create(mut bus, ScreenOptions { width: w, height: t, hz, scale, cursor_mode: mode })?
+    let pw = Pw.open(screen.node, w, t, hz, if o.capture == "memory" { 0 } else { 1 })
+    if pw == 0 {
+        bus.pipe.close()
+        fail Trouble.new("cannot connect to PipeWire: is it running in this session?")
+    }
+    let said = h.clone()
+    let r = try {
+        let end = Outcome.Done
+        while true {
+            put_json(mut link.out, "{\"type\":\"welcome\",\"pv\":3,\"min\":1}")
+            put_json(mut link.out, "{\"type\":\"streamConfig\",\"codec\":\"$codec\",\"width\":$w,\"height\":$t,\"framesPerSecond\":$fps}")
+            let one = if link.flush() {
+                stream_loop(mut link, mut bus, mut screen, mut enc, pw, o, said, w, t, fps, stop_at)?
+            } else {
+                Outcome.Lost("the iPad closed the connection")
+            }
+            let why = match one {
+                .Lost(why) => why.clone(),
+                .Cable => "the cable is plugged in, moving to it",
+                _ => {
+                    end = move one
+                    break
+                }
+            }
+            say("connection: $why; the screen stays for 10 s")
+            let _ = tell(o, state_event("reconnecting", why))
+            link.close()
+            let again = redial(o)
+            match move again {
+                .None => {
+                    end = .Left(move why)
+                    break
+                }
+                .Some(both) => {
+                    let (p, n) = move both
+                    link = move p
+                    let s = stream_size(n, o.size, fps)
+                    if s.0 != w || s.1 != t {
+                        end = .Resized(move n)
+                        break
+                    }
+                    said = move n
+                    say("connection: back ${if link.peer.is_empty() { "over the cable" } else { "over Wi-Fi" }}")
+                }
+            }
+        }
+        move end
+    }
+    Pw.close(pw)
+    screen.stop(mut bus)
+    bus.pipe.close()
+    enc.close()
+    r?
+}
+
+/// Tries for 10 s to reach the iPad again.
+priv fn redial(o: Options) -> Option<(Pipe, Hello)> needs { Posix, std.sys.Stdio, std.sys.Clock, std.sys.Fs } {
+    let until = std.perf.now_ns() + 10_000_000_000
+    while std.perf.now_ns() < until {
+        std.sys.Clock.sleep(std.time.millis(300))
+        let r = try greet(o, true)
+        match move r {
+            .Ok(both) => { return .Some(move both) }
+            .Err(_) => {}
+        }
+    }
+    .None
+}
+
+/// GNOME offers scales in quarters.
+pub fn quarter(v: f64) -> f64 { std.num.max((v * 4.0 + 0.5).to_u32(), 4).to_f64() / 4.0 }
+
+/// Sends the pointer's place, and its picture when that changed.
+priv fn send_cursor(mut link: Pipe, mut path: CursorPath, pw: u64, ev: u32, w: u32, t: u32, mut tm: Timings) needs { Pw, Posix } {
+    let c = CursorInfo {}
+    Pw.cursor(pw, mut c)
+    if (ev & EV_SPRITE) != 0 {
+        let px = Vec.filled<u8>(c.w.to_u64() * c.h.to_u64() * 4, 0)
+        let _ = Pw.sprite(pw, mut px)
+        if sprite_message(c, move px, w, t) is .Some(m) { put_json(mut link.out, m) } else { c.visible = 0 }
+    }
+    path.send(mut link, c, w, t)
+    let now = std.perf.now_ns()
+    // Longer pauses are a hand at rest.
+    if tm.last_cursor > 0 && now - tm.last_cursor < 100_000_000 { tm.cursor_gap.push((now - tm.last_cursor) / 1000) }
+    tm.last_cursor = now
+    tm.cursors += 1
+}
+
+priv fn stream_loop(
+    mut link: Pipe, mut bus: Bus, mut screen: Screen, mut enc: Encoder, pw: u64, o: Options, h: Hello,
+    w: u32, t: u32, fps: u32, stop_at: u64,
+) -> Outcome needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+    let start = std.perf.now_ns()
+    let radio = !link.peer.is_empty()
+    let tm = Timings.new(start)
+    let packet = std.bytes.Bytes.with_capacity(1_048_576)
+    let located = !screen.connector.is_empty()
+    let fresh = false
+    // After a reconnect the last picture and pointer are still here.
+    let seen = FrameInfo {}
+    let have = Pw.frame(pw, mut seen) == 1
+    let want_key = true
+    let repeats: u64 = 0
+    let last_size: u64 = 0
+    let last_encode: u64 = 0
+    let last_new: u64 = 0
+    // The beat of the video: when the next picture is due. A late one does not shift the ones after it,
+    // and the beat creeps towards the moment GNOME's pictures are finished.
+    let period = 1_000_000_000 / fps.to_u64()
+    let slack: u64 = 700_000
+    let due: u64 = 0
+    let last_picture: u64 = 0
+    let told_path = have
+    // Events seen while a picture was being encoded, still to be handled.
+    let carried: u32 = if have { EV_FRAME | EV_CURSOR | EV_SPRITE } else { 0 }
+    let next_ping = start + 500_000_000
+    let next_report = start + 2_000_000_000
+    let first_by = start + 10_000_000_000
+    let heard = start
+    let rate = Rate.new(o.mbps * 1_000_000, radio, start)
+    enc.set_rate(rate.bps)
+    let path = CursorPath.new()
+    defer { path.close() }
+    if radio { path.offer(link.peer, h.cursor_port) }
+    let tcp = tcp_state(if radio { link.fd } else { -1 })
+    let resent = tcp.resent
+    // When the bytes now in the queue were put there; 0 = the queue is empty.
+    let queued_at: u64 = 0
+    let taken_before: u64 = 0
+    let looked = start
+    // Whether the picture in hand has been held back by the queue already.
+    let held_back = false
+    let drops = Pw.dropped(pw)
+    let made = Pw.pictures(pw)
+    let mux = Pipe.none()
+    defer { mux.close() }
+    let delay = ""
+    let hello_told = false
+    let next_mux = if link.watch { start } else { NEVER }
+    let fds: [PollFd; 5] = [
+        PollFd { fd: Pw.fd(pw), events: POLLIN, revents: 0 },
+        PollFd { fd: link.fd, events: POLLIN, revents: 0 },
+        PollFd { fd: bus.pipe.fd, events: POLLIN, revents: 0 },
+        PollFd { fd: -1, events: POLLIN, revents: 0 },
+        PollFd { fd: -1, events: POLLIN, revents: 0 },
+    ]
+    while true {
+        let blocked = link.pending() > 0
+        fds[1].events = if blocked { POLLIN | POLLOUT } else { POLLIN }
+        fds[3].fd = Pw.fence(pw)
+        let nap: i32 = if carried != 0 {
+            0
+        } else if fresh && queued_at == 0 {
+            let t0 = std.perf.now_ns()
+            if t0 + slack >= due { 0 } else { ((due - slack - t0) / 1_000_000 + 1).to_i32() }
+        } else if queued_at > 0 {
+            1
+        } else if have && repeats < 8 {
+            20
+        } else {
+            100
+        }
+        let _ = Posix.poll(mut fds, nap) ?? 0
+        let now = std.perf.now_ns()
+
+        // The cursor first: it is tiny, and it is what the hand feels.
+        let ev = Pw.iterate(pw, 0) | carried
+        carried = 0
+        if (ev & EV_ENDED) != 0 && Pw.map_failed(pw) != 0 { return .NoGpu(pw_why(pw)) }
+        if (ev & EV_ENDED) != 0 { fail Trouble.new("the picture stream ended: ${pw_why(pw)}") }
+        if (ev & (EV_CURSOR | EV_SPRITE)) != 0 && !o.cursor_in_video { send_cursor(mut link, mut path, pw, ev, w, t, mut tm) }
+        path.settle(now, w, t)
+        if (ev & EV_FRAME) != 0 {
+            let f = FrameInfo {}
+            if Pw.frame(pw, mut f) == 1 {
+                if f.pts_ns > 0 && f.arrived_ns > f.pts_ns { tm.gnome.push((f.arrived_ns - f.pts_ns) / 1000) }
+                if f.gpu == 1 { tm.gpu.push((f.ready_ns - f.arrived_ns) / 1000) }
+                // Longer pauses are a still screen, not a slow one.
+                if last_picture > 0 && f.arrived_ns - last_picture < 100_000_000 { tm.pace.push((f.arrived_ns - last_picture) / 1000) }
+                last_picture = f.arrived_ns
+                if !told_path {
+                    told_path = true
+                    say(if f.gpu == 1 { "capture: GPU buffers (dmabuf), read in place" } else { "capture: shared memory, GNOME reads every picture back itself" })
+                }
+                fresh = true
+                have = true
+                repeats = 0
+            }
+        }
+
+        if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0 {
+            if !link.fill() { return .Lost("the iPad closed the connection") }
+            heard = now
+            while take_frame(mut link.inb)? is .Some(d) {
+                match parse_message(d) {
+                    .Hello(n) => {
+                        let s = stream_size(n, o.size, fps)
+                        if s.0 != w || s.1 != t { return .Resized(n.clone()) }
+                        if radio { path.offer(link.peer, n.cursor_port) }
+                        put_json(mut link.out, "{\"type\":\"welcome\",\"pv\":3,\"min\":1}")
+                    }
+                    .Ping(echo) => put_json(mut link.out, "{\"type\":\"pong\",\"t\":$echo,\"mt\":${fixed(wall_ms(), 3)}}"),
+                    .Touch { phase, x, y } => {
+                        screen.point(mut bus, x, y)
+                        if phase == "began" { screen.press(mut bus, true) }
+                        if phase == "ended" || phase == "cancelled" { screen.press(mut bus, false) }
+                    }
+                    .Scroll { dx, dy } => screen.scroll(mut bus, dx, dy),
+                    .KeyFrame => want_key = true,
+                    .CursorAck => path.confirm(),
+                    .Stats(s) => {
+                        if o.verbose { say("ipad: $s") } else { say("ipad: ${pad_stats(s)}") }
+                        delay = raw_field(std.json.Cursor.new(s), "e2e50") ?? ""
+                    }
+                    .Gone(why) => { return .Left("the iPad says it is $why") }
+                    .Other(kind) => if o.verbose { say("ipad: ignored '$kind'") },
+                }
+            }
+        }
+        if (fds[2].revents & (POLLIN | POLLHUP | POLLERR)) != 0 {
+            if !bus.pipe.fill() { fail Trouble.new("the session bus closed the connection") }
+            while bus.take()? is .Some(m) {
+                if m.kind == 3 && o.verbose { say("gnome: ${m.error}") }
+            }
+        }
+        // A cable that appears is better than any radio.
+        if (fds[4].revents & (POLLIN | POLLHUP | POLLERR)) != 0 {
+            let alive = mux.fill()
+            if cable_seen(mut mux) { return .Cable }
+            if !alive {
+                mux.close()
+                fds[4].fd = -1
+                next_mux = now + 3_000_000_000
+            }
+        }
+        if now >= next_mux {
+            next_mux = now + 3_000_000_000
+            if move usb_watch(o.usbmuxd) is .Some(m) {
+                mux = move m
+                fds[4].fd = mux.fd
+                next_mux = NEVER
+            }
+        }
+        if !link.flush() { return .Lost("the iPad closed the connection") }
+
+        // What the other end took since the last look, and whether there was anything to take.
+        let untaken = link.untaken()
+        let after = std.perf.now_ns()
+        let on_way = untaken - link.pending()
+        // On the cable the kernel counts its own bookkeeping too, so this can fall back.
+        let taken = std.num.max(if link.sent > on_way { link.sent - on_way } else { 0 }, taken_before)
+        if queued_at > 0 {
+            rate.busy_ns += after - looked
+            rate.bytes += taken - taken_before
+            if untaken == 0 {
+                tm.send.push((after - queued_at) / 1000)
+                queued_at = 0
+            }
+        }
+        taken_before = taken
+        looked = after
+        if rate.look(after) {
+            enc.set_rate(rate.bps)
+            if o.verbose { say("rate: ${fixed(rate.bps.to_f64() / 1.0e6, 1)} Mbps") }
+        }
+        // More than this still on its way means the next picture would only wait in line and age.
+        let line_up: u64 = if radio {
+            std.num.max(rate.bps / 8 * (period + std.num.min(tcp.rtt_us, 40_000) * 1000) / 1_000_000_000, 24_576)
+        } else {
+            49_152
+        }
+
+        // A still picture is sent a few times more, so what motion left blurry turns sharp. Once the
+        // repeats get small there is nothing left to sharpen.
+        let more = repeats < 2 || (repeats < 8 && last_size > rate.bps / fps.to_u64() / 32)
+        let again = have && !fresh && (want_key || (more && after - last_encode > 60_000_000))
+        let on_beat = after + slack >= due
+        // Only when the connection takes more: a picture waiting in a queue is already old.
+        if fresh && on_beat && untaken >= line_up && !held_back {
+            held_back = true
+            rate.waited += 1
+            tm.waited += 1
+        }
+        if (fresh || again) && on_beat && untaken < line_up {
+            let f = FrameInfo {}
+            if Pw.frame(pw, mut f) == 1 {
+                let begin = std.perf.now_ns()
+                if f.width != w || f.height != t { fail Trouble.new("GNOME sent ${f.width}x${f.height} pictures instead of ${w}x$t") }
+                packet.clear()
+                Pw.access(pw, 1)
+                let prepared = try enc.prepare(f)
+                Pw.access(pw, 0)
+                let convert = prepared?
+                // The pointer does not wait for the encoder.
+                if !enc.reads_capture() {
+                    carried = Pw.iterate(pw, 0)
+                    if (carried & (EV_CURSOR | EV_SPRITE)) != 0 && !o.cursor_in_video {
+                        send_cursor(mut link, mut path, pw, carried, w, t, mut tm)
+                        if !link.flush() { return .Lost("the iPad closed the connection") }
+                        carried = carried & (EV_FRAME | EV_ENDED)
+                    }
+                }
+                let cost = enc.finish(begin / 1000, want_key, mut packet)?
+                if fresh {
+                    let idle = begin - f.ready_ns
+                    if o.pacing == "gap" {
+                        due = begin + period - 800_000
+                    } else if begin > due + period {
+                        due = begin + period
+                    } else {
+                        due = std.num.max(due + period, begin + period / 2)
+                        if idle > 2_000_000 { due -= std.num.min((idle - 2_000_000) / 8, 400_000) }
+                    }
+                    if !held_back { rate.sent += 1 }
+                    tm.offered += 1
+                    if last_new > 0 && begin - last_new < 100_000_000 {
+                        let d = begin - last_new
+                        tm.beat.push(d / 1000)
+                        if d > period + 4_000_000 || d + 4_000_000 < period { tm.uneven += 1 }
+                    }
+                    last_new = begin
+                    tm.fresh += 1
+                    tm.wait.push(idle / 1000)
+                } else {
+                    repeats += 1
+                }
+                held_back = false
+                tm.convert.push(convert / 1000)
+                tm.encode.push(cost.encode / 1000)
+                tm.bytes += packet.len()
+                last_size = packet.len()
+                if cost.key { tm.keys += 1 }
+                last_encode = std.perf.now_ns()
+                // A repeat carries no capture time: the iPad would count its age as delay.
+                let stamp = if fresh {
+                    let shot = if f.pts_ns > 0 { f.pts_ns } else { f.arrived_ns }
+                    let wall = wall_ms()
+                    let taken_at = wall - (last_encode - shot).to_f64() / 1.0e6
+                    "{\"cap\":${fixed(taken_at, 1)},\"snd\":${fixed(wall, 1)}}"
+                } else {
+                    ""
+                }
+                want_key = false
+                fresh = false
+                link.out.push_u32_be((stamp.len() + packet.len()).to_u32())
+                link.out.push_str(stamp)
+                link.out.push_bytes(packet.view_of())
+                queued_at = last_encode
+                looked = last_encode
+                if !link.flush() { return .Lost("the iPad closed the connection") }
+            }
+        }
+
+        if have && !hello_told {
+            hello_told = true
+            if !tell(o, "{\"ev\":\"connected\",\"way\":\"${if radio { "wifi" } else { "usb" }}\",\"width\":$w,\"height\":$t}") { return .Done }
+        }
+        if !located && have {
+            located = screen.locate(mut bus, w, t)?
+            if located {
+                say("screen: ${screen.connector} is up, scale ${fixed(screen.scale, 2)} (arrange it in Settings > Displays)")
+                if o.position != "auto" {
+                    arrange(mut bus, screen.connector, o.position) catch { e => say("screen: GNOME kept its own place for it: ${e.what}") }
+                }
+            }
+        }
+        if !have && now > first_by { fail Trouble.new("GNOME sent no picture within 10 s (buffers seen: ${Pw.buffers(pw)})") }
+        if now >= next_ping {
+            next_ping = now + 2_000_000_000
+            put_json(mut link.out, "{\"type\":\"ping\",\"netDrops\":${tm.waited}}")
+            if now > heard && now - heard > 6_000_000_000 { return .Lost("the iPad has been silent for 6 s") }
+        }
+        if now >= next_report {
+            next_report = now + 2_000_000_000
+            let secs = (now - tm.since).to_f64() / 1.0e9
+            let facts = "{\"ev\":\"stats\",\"fps\":${per(tm.fresh, secs)},\"mbps\":${fixed(tm.bytes.to_f64() * 8.0 / 1.0e6 / secs, 1)},\"delay\":${if delay.is_empty() { "0" } else { delay }},\"held\":${if tm.offered == 0 { 0 } else { tm.waited * 100 / tm.offered }}}"
+            if !tell(o, facts) { return .Done }
+            tm.pictures = Pw.pictures(pw) - made
+            tm.skipped = Pw.dropped(pw) - drops
+            made += tm.pictures
+            drops += tm.skipped
+            if radio { tcp = tcp_state(link.fd) }
+            if tm.encode.len() > 0 || tm.cursors > 0 {
+                say(tm.line(now, Pw.lost(pw)))
+                if radio {
+                    let share = if tm.offered == 0 { 0 } else { tm.waited * 100 / tm.offered }
+                    say("net: rtt ${ms(tcp.rtt_us)} ms (best ${ms(tcp.min_rtt_us)})  resent ${tcp.resent - resent}  pictures held back $share%  limit ${fixed(rate.bps.to_f64() / 1.0e6, 1)} Mbps  cursor ${path.name()}")
+                }
+            }
+            // Some graphics cards let the CPU read their buffers only very slowly.
+            if o.capture == "auto" && tm.gpu.len() >= 5 && percentile(tm.convert, 50) > SLOW_READ_US {
+                return .NoGpu("reading GNOME's GPU buffers takes ${ms(percentile(tm.convert, 50))} ms here")
+            }
+            let moved = tm.last_cursor
+            tm = Timings.new(now)
+            tm.last_cursor = moved
+        }
+        if stop_at > 0 && now >= stop_at { return .Done }
+    }
+    .Done
+}
+
+/// The numbers of the iPad's report that locate a delay.
+pub fn pad_stats(s: str) -> str {
+    let c = std.json.Cursor.new(s)
+    let out = ""
+    for key in ["transport", "fps", "mbps", "e2e50", "e2e95", "dec50", "ph50", "ph95", "rtt", "stalls"] {
+        if raw_field(c, key) is .Some(v) {
+            let n = std.num.parse_f64(v) catch { std.Malformed { .. } => {
+                out.push("$key $v  ")
+                continue
+            } }
+            out.push("$key ${fixed(n, if n == n.floor() { 0 } else { 1 })}  ")
+        }
+    }
+    out.trim().clone()
+}

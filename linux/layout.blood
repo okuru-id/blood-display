@@ -1,0 +1,212 @@
+/// Where the iPad's screen sits beside the others: GNOME's display layout, read, changed and applied.
+namespace ipad_display
+
+/// One monitor as GNOME lists it.
+pub struct Head {
+    pub connector: str
+    pub mode: str
+    pub width: i32
+    pub height: i32
+    /// Non-default colour mode (HDR), which applying a layout would otherwise reset.
+    pub color: u32
+}
+
+/// One place on the desktop, showing one or more monitors.
+pub struct Spot {
+    pub x: i32
+    pub y: i32
+    pub scale: f64
+    pub transform: u32
+    pub primary: bool
+    pub heads: Vec<str>
+}
+
+pub struct Desk {
+    pub serial: u32
+    pub heads: Vec<Head>
+    pub spots: Vec<Spot>
+    /// Whether positions count logical pixels (after scaling).
+    pub logical: bool
+}
+
+/// Reads the answer to `GetCurrentState`: `(u a((ssss)a(siiddada{sv})a{sv}) a(iiduba(ssss)a{sv}) a{sv})`.
+pub fn read_desk(move r: Rd) -> Desk fails { Trouble } {
+    let d = Desk { serial: r.u32()?, heads: [], spots: [], logical: true }
+    let heads_end = r.array(8)?
+    while r.at < heads_end {
+        r.align(8)
+        r.align(8)
+        let head = Head { connector: r.string()?, mode: "", width: 0, height: 0, color: 0 }
+        r.skip("sss")?
+        let modes_end = r.array(8)?
+        while r.at < modes_end {
+            r.align(8)
+            let id = r.string()?
+            let w = r.i32()?
+            let h = r.i32()?
+            r.skip("ddad")?
+            if read_flag(mut r, "is-current")? {
+                head.mode = move id
+                head.width = w
+                head.height = h
+            }
+        }
+        let props_end = r.array(8)?
+        while r.at < props_end {
+            r.align(8)
+            let key = r.string()?
+            let sig = r.signature()?
+            if key == "color-mode" && sig == "u" { head.color = r.u32()? } else { r.skip(sig)? }
+        }
+        d.heads.push(move head)
+    }
+    let spots_end = r.array(8)?
+    while r.at < spots_end {
+        r.align(8)
+        let s = Spot { x: r.i32()?, y: r.i32()?, scale: r.f64()?, transform: r.u32()?, primary: r.u32()? != 0, heads: [] }
+        let end = r.array(8)?
+        while r.at < end {
+            r.align(8)
+            s.heads.push(r.string()?)
+            r.skip("sss")?
+        }
+        r.skip("a{sv}")?
+        d.spots.push(move s)
+    }
+    let props_end = r.array(8)?
+    while r.at < props_end {
+        r.align(8)
+        let key = r.string()?
+        let sig = r.signature()?
+        if key == "layout-mode" && sig == "u" { d.logical = r.u32()? == 1 } else { r.skip(sig)? }
+    }
+    move d
+}
+
+/// Reads an `a{sv}` and tells whether the boolean `name` in it is true.
+priv fn read_flag(mut r: Rd, name: str) -> bool fails { Trouble } {
+    let yes = false
+    let end = r.array(8)?
+    while r.at < end {
+        r.align(8)
+        let key = r.string()?
+        let sig = r.signature()?
+        if key == name && sig == "b" { yes = r.u32()? != 0 } else { r.skip(sig)? }
+    }
+    yes
+}
+
+/// The width and height a spot takes on the desktop.
+priv fn Desk.extent(d: Desk, s: Spot) -> (i32, i32) {
+    let w = 0.0
+    let h = 0.0
+    for head in d.heads {
+        if head.connector == s.heads[0] {
+            w = head.width.to_f64()
+            h = head.height.to_f64()
+        }
+    }
+    if s.transform % 2 == 1 {
+        let t = w
+        w = h
+        h = t
+    }
+    let div = if d.logical { s.scale } else { 1.0 }
+    ((w / div + 0.5).to_i32(), (h / div + 0.5).to_i32())
+}
+
+/// Moves the screen on `connector` to the left or right of all others, level with the middle of the main
+/// one. False when there is nothing to arrange.
+pub fn Desk.place(mut d: Desk, connector: str, left: bool) -> bool {
+    let ours = d.spots.len()
+    for i in 0..d.spots.len() { if d.spots[i].heads.len() == 1 && d.spots[i].heads[0] == connector { ours = i } }
+    if ours == d.spots.len() || d.spots.len() < 2 { return false }
+    let first = true
+    let lo: i32 = 0
+    let hi: i32 = 0
+    let middle: i32 = 0
+    for i in 0..d.spots.len() {
+        if i == ours { continue }
+        let size = d.extent(d.spots[i])
+        let x = d.spots[i].x
+        if first || x < lo { lo = x }
+        if first || x + size.0 > hi { hi = x + size.0 }
+        // The row of screens at the side we join decides the height, the main screen where there is a tie.
+        if first || d.spots[i].primary { middle = d.spots[i].y + size.1 / 2 }
+        first = false
+    }
+    let edge_ok = false
+    let size = d.extent(d.spots[ours])
+    let x = if left { lo - size.0 } else { hi }
+    let y = middle - size.1 / 2
+    // GNOME wants every screen to touch another, so the height follows the one at the edge if needed.
+    for i in 0..d.spots.len() {
+        if i == ours { continue }
+        let s = d.extent(d.spots[i])
+        let touches = if left { d.spots[i].x == lo } else { d.spots[i].x + s.0 == hi }
+        if touches && y < d.spots[i].y + s.1 && y + size.1 > d.spots[i].y { edge_ok = true }
+    }
+    if !edge_ok {
+        for i in 0..d.spots.len() {
+            if i == ours { continue }
+            let s = d.extent(d.spots[i])
+            if if left { d.spots[i].x == lo } else { d.spots[i].x + s.0 == hi } { y = d.spots[i].y }
+        }
+    }
+    if d.spots[ours].x == x && d.spots[ours].y == y { return false }
+    d.spots[ours].x = x
+    d.spots[ours].y = y
+    let min_x = x
+    let min_y = y
+    for s in d.spots {
+        min_x = std.num.min(min_x, s.x)
+        min_y = std.num.min(min_y, s.y)
+    }
+    for i in 0..d.spots.len() {
+        d.spots[i].x -= min_x
+        d.spots[i].y -= min_y
+    }
+    true
+}
+
+/// Applies the layout until the screens change; nothing is stored in GNOME's settings.
+pub fn Desk.apply(d: Desk, mut bus: Bus) needs { Posix } fails { Trouble } {
+    let w = Wr.new()
+    w.u32(d.serial)
+    w.u32(1)
+    let spots = w.begin_array(8)
+    for s in d.spots {
+        w.align(8)
+        w.i32(s.x)
+        w.i32(s.y)
+        w.f64(s.scale)
+        w.u32(s.transform)
+        w.boolean(s.primary)
+        let heads = w.begin_array(8)
+        for name in s.heads {
+            for h in d.heads {
+                if h.connector != name { continue }
+                w.align(8)
+                w.string(h.connector)
+                w.string(h.mode)
+                let props = w.begin_array(8)
+                if h.color != 0 {
+                    w.entry("color-mode", "u")
+                    w.u32(h.color)
+                }
+                w.end_array(props)
+            }
+        }
+        w.end_array(heads)
+    }
+    w.end_array(spots)
+    let props = w.begin_array(8)
+    w.end_array(props)
+    let _ = bus.call(DC, DC_PATH, DC, "ApplyMonitorsConfig", "uua(iiduba(ssa{sv}))a{sv}", w)?
+}
+
+/// Puts our screen left or right of the others.
+pub fn arrange(mut bus: Bus, connector: str, side: str) needs { Posix } fails { Trouble } {
+    let d = read_desk(bus.call(DC, DC_PATH, DC, "GetCurrentState", "", Wr.new())?)?
+    if d.place(connector, side == "left") { d.apply(mut bus)? }
+}

@@ -1,0 +1,65 @@
+/// Pictures and the cursor of the virtual screen, from its PipeWire stream (c/pw.c).
+namespace ipad_display
+
+/// One picture in memory shared with the compositor.
+@derive(Copy)
+@repr(C)
+pub struct FrameInfo {
+    pub data: u64 = 0
+    pub pts_ns: u64 = 0
+    pub arrived_ns: u64 = 0
+    /// When the GPU was seen to have finished drawing it.
+    pub ready_ns: u64 = 0
+    pub stride: u32 = 0
+    pub width: u32 = 0
+    pub height: u32 = 0
+    pub format: u32 = 0
+    /// 1 = a GPU buffer GNOME copied into, 0 = shared memory it read back into.
+    pub gpu: u32 = 0
+    pad: u32 = 0
+}
+
+/// Where the pointer is, in pixels of the virtual screen.
+@derive(Copy, std.Eq)
+@repr(C)
+pub struct CursorInfo {
+    pub visible: u32 = 0
+    pub x: i32 = 0
+    pub y: i32 = 0
+    pub sprite_serial: u32 = 0
+    pub w: u32 = 0
+    pub h: u32 = 0
+    pub hot_x: i32 = 0
+    pub hot_y: i32 = 0
+}
+
+/// A newer picture is finished, not merely announced.
+pub const EV_FRAME: u32 = 1
+pub const EV_CURSOR: u32 = 2
+pub const EV_SPRITE: u32 = 4
+pub const EV_ENDED: u32 = 8
+
+pub extern service Pw {
+    fn open(node: u32, w: u32, h: u32, hz: u32, gpu: u32) -> u64 = "od_pw_open"
+    fn close(p: u64) = "od_pw_close"
+    fn fd(p: u64) -> i32 = "od_pw_fd"
+    fn iterate(p: u64, timeout_ms: i32) -> u32 = "od_pw_iterate"
+    fn fence(p: u64) -> i32 = "od_pw_fence"
+    fn frame(p: u64, mut out: FrameInfo) -> i32 = "od_pw_frame"
+    fn cursor(p: u64, mut out: CursorInfo) = "od_pw_cursor"
+    fn sprite(p: u64, mut out: [u8]) -> i64 = "od_pw_sprite"
+    fn why(p: u64, mut out: [u8]) -> i64 = "od_pw_why"
+    fn access(p: u64, start: i32) = "od_pw_access"
+    fn map_failed(p: u64) -> i32 = "od_pw_map_failed"
+    fn lost(p: u64) -> u64 = "od_pw_lost"
+    fn dropped(p: u64) -> u64 = "od_pw_dropped"
+    fn pictures(p: u64) -> u64 = "od_pw_pictures"
+    fn buffers(p: u64) -> u64 = "od_pw_buffers"
+}
+
+/// Why the stream ended.
+pub fn pw_why(p: u64) -> str needs { Pw } {
+    let buf = Vec.filled<u8>(256, 0)
+    let n = Pw.why(p, mut buf)
+    std.text.from_utf8_lossy(buf[0..n.to_u64()])
+}

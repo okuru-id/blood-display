@@ -1,0 +1,813 @@
+/// The window of ipad-display.
+///
+/// SPDX-License-Identifier: GPL-3.0-only
+namespace ipad_display_gui
+
+@derive(Copy)
+@repr(C)
+pub struct Event { pub kind: u32 = 0, pub id: u32 = 0 }
+
+const EV_SIGNAL: u32 = 1
+const EV_LINE: u32 = 2
+const EV_EXIT: u32 = 3
+const EV_CLOSE: u32 = 4
+const EV_SHOW: u32 = 5
+
+/// c/gui.c: signals and child programs as a queue of events.
+pub extern service Gui {
+    fn start(@ptr app_id: [u8]) -> i32 = "od_gui_start"
+    fn app() -> u64 = "od_gui_app"
+    fn on(object: u64, @ptr signal: [u8], id: u32) = "od_gui_on"
+    fn on_close(window: u64) = "od_gui_on_close"
+    fn action(@ptr name: [u8], id: u32) = "od_gui_action"
+    fn css(@ptr text: [u8]) = "od_gui_css"
+    fn texts(@ptr lines: [u8]) -> u64 = "od_gui_texts"
+    fn spawn(id: u32, @ptr words: [u8]) -> u64 = "od_gui_spawn"
+    fn stop(child: u64) = "od_gui_stop"
+    fn answer(child: u64, @ptr line: [u8]) = "od_gui_answer"
+    fn pages(@ptr first: [u8], @ptr second: [u8]) -> u64 = "od_gui_pages"
+    fn slider(count: u32, at: u32, @ptr name: [u8]) -> u64 = "od_gui_slider"
+    fn slider_at(slider: u64) -> u32 = "od_gui_slider_at"
+    fn next(mut ev: Event, mut text: [u8]) -> i64 = "od_gui_next"
+    fn picture(window: u64, @ptr path: [u8]) -> i32 = "od_gui_picture"
+    fn tray(@ptr icon: [u8], @ptr text: [u8], @ptr menu: [u8]) = "od_gui_tray"
+    fn in_tray() -> i32 = "od_gui_in_tray"
+}
+
+/// GTK and libadwaita, called directly. Widgets are the addresses GTK handed out.
+pub extern service Gtk {
+    fn window(app: u64) -> u64 = "adw_application_window_new"
+    fn window_content(w: u64, child: u64) = "adw_application_window_set_content"
+    fn title(w: u64, @ptr s: [u8]) = "gtk_window_set_title"
+    fn size(w: u64, width: i32, height: i32) = "gtk_window_set_default_size"
+    fn icon_name(w: u64, @ptr s: [u8]) = "gtk_window_set_icon_name"
+    fn present(w: u64) = "gtk_window_present"
+    fn visible(w: u64, yes: i32) = "gtk_widget_set_visible"
+    fn toolbar_view() -> u64 = "adw_toolbar_view_new"
+    fn top_bar(v: u64, bar: u64) = "adw_toolbar_view_add_top_bar"
+    fn toolbar_content(v: u64, child: u64) = "adw_toolbar_view_set_content"
+    fn header_bar() -> u64 = "adw_header_bar_new"
+    fn overlay() -> u64 = "adw_toast_overlay_new"
+    fn overlay_child(o: u64, child: u64) = "adw_toast_overlay_set_child"
+    fn toast(@ptr s: [u8]) -> u64 = "adw_toast_new"
+    fn toast_button(t: u64, @ptr s: [u8]) = "adw_toast_set_button_label"
+    fn show_toast(o: u64, t: u64) = "adw_toast_overlay_add_toast"
+    fn hide_toasts(o: u64) = "adw_toast_overlay_dismiss_all"
+    fn scroller() -> u64 = "gtk_scrolled_window_new"
+    fn scroller_child(s: u64, child: u64) = "gtk_scrolled_window_set_child"
+    fn scroller_policy(s: u64, h: i32, v: i32) = "gtk_scrolled_window_set_policy"
+    fn clamp() -> u64 = "adw_clamp_new"
+    fn clamp_size(c: u64, px: i32) = "adw_clamp_set_maximum_size"
+    fn clamp_child(c: u64, child: u64) = "adw_clamp_set_child"
+    fn box(vertical: i32, gap: i32) -> u64 = "gtk_box_new"
+    fn append(b: u64, child: u64) = "gtk_box_append"
+    fn homogeneous(b: u64, yes: i32) = "gtk_box_set_homogeneous"
+    fn label(@ptr s: [u8]) -> u64 = "gtk_label_new"
+    fn set_label(l: u64, @ptr s: [u8]) = "gtk_label_set_text"
+    fn wrap(l: u64, yes: i32) = "gtk_label_set_wrap"
+    fn justify(l: u64, how: i32) = "gtk_label_set_justify"
+    fn button(@ptr s: [u8]) -> u64 = "gtk_button_new_with_label"
+    fn set_button(b: u64, @ptr s: [u8]) = "gtk_button_set_label"
+    fn image(@ptr name: [u8]) -> u64 = "gtk_image_new_from_icon_name"
+    fn image_size(i: u64, px: i32) = "gtk_image_set_pixel_size"
+    fn spinner() -> u64 = "adw_spinner_new"
+    fn request(w: u64, width: i32, height: i32) = "gtk_widget_set_size_request"
+    fn css(w: u64, @ptr class: [u8]) = "gtk_widget_add_css_class"
+    fn no_css(w: u64, @ptr class: [u8]) = "gtk_widget_remove_css_class"
+    fn halign(w: u64, how: i32) = "gtk_widget_set_halign"
+    fn valign(w: u64, how: i32) = "gtk_widget_set_valign"
+    fn hexpand(w: u64, yes: i32) = "gtk_widget_set_hexpand"
+    fn vexpand(w: u64, yes: i32) = "gtk_widget_set_vexpand"
+    fn sensitive(w: u64, yes: i32) = "gtk_widget_set_sensitive"
+    fn margin_top(w: u64, px: i32) = "gtk_widget_set_margin_top"
+    fn margin_bottom(w: u64, px: i32) = "gtk_widget_set_margin_bottom"
+    fn margin_start(w: u64, px: i32) = "gtk_widget_set_margin_start"
+    fn margin_end(w: u64, px: i32) = "gtk_widget_set_margin_end"
+    fn group() -> u64 = "adw_preferences_group_new"
+    fn group_title(g: u64, @ptr s: [u8]) = "adw_preferences_group_set_title"
+    fn group_add(g: u64, child: u64) = "adw_preferences_group_add"
+    fn group_remove(g: u64, child: u64) = "adw_preferences_group_remove"
+    fn row() -> u64 = "adw_action_row_new"
+    fn row_markup(r: u64, yes: i32) = "adw_preferences_row_set_use_markup"
+    fn row_title(r: u64, @ptr s: [u8]) = "adw_preferences_row_set_title"
+    fn row_subtitle(r: u64, @ptr s: [u8]) = "adw_action_row_set_subtitle"
+    fn row_prefix(r: u64, child: u64) = "adw_action_row_add_prefix"
+    fn row_suffix(r: u64, child: u64) = "adw_action_row_add_suffix"
+    fn page_set(g: u64, i: u32) = "adw_toggle_group_set_active"
+    fn page_get(g: u64) -> u32 = "adw_toggle_group_get_active"
+    fn keys(@ptr accel: [u8]) -> u64 = "adw_shortcut_label_new"
+    fn combo() -> u64 = "adw_combo_row_new"
+    fn combo_model(r: u64, model: u64) = "adw_combo_row_set_model"
+    fn combo_set(r: u64, i: u32) = "adw_combo_row_set_selected"
+    fn combo_get(r: u64) -> u32 = "adw_combo_row_get_selected"
+    fn note(@ptr title: [u8]) -> u64 = "g_notification_new"
+    fn note_body(n: u64, @ptr s: [u8]) = "g_notification_set_body"
+    fn note_button(n: u64, @ptr label: [u8], @ptr action: [u8]) = "g_notification_add_button"
+    fn notify(app: u64, @ptr id: [u8], n: u64) = "g_application_send_notification"
+}
+
+const CENTER: i32 = 3
+
+const APP_ID: str = "local.ipaddisplay.App"
+
+/// A NUL-terminated copy for C. A NUL inside would cut the text, so it becomes a space.
+fn c(s: str) -> Vec<u8> {
+    let v: Vec<u8> = []
+    for b in std.bytes.of_str(s) { v.push(if b == 0 { ' ' } else { b }) }
+    v.push(0)
+    move v
+}
+
+/// What the buttons and choices report.
+const ID_MAIN: u32 = 1
+const ID_CHOICE: u32 = 2
+const ID_AGAIN: u32 = 3
+const ID_STOP: u32 = 4
+const ID_PAGE: u32 = 5
+const ID_CONTROL: u32 = 6
+const ID_NO: u32 = 7
+const ID_FORGET: u32 = 8
+const ID_LAST: u32 = 9
+const ID_SHOW: u32 = 10
+const ID_QUIT: u32 = 11
+/// A line of the tray's menu that only tells something.
+const ID_TELL: u32 = 12
+/// The control's entry in the tray: on or off, never the answer to a pairing code.
+const ID_FLIP: u32 = 13
+const ID_PACE: u32 = 14
+const ID_PAD: u32 = 100
+/// The kinds of child programs.
+const CHILD_LIST: u32 = 1
+const CHILD_RUN: u32 = 2
+const CHILD_CONTROL: u32 = 3
+const CHILD_FORGET: u32 = 4
+
+@derive(std.Eq)
+pub struct Pad { pub way: str, pub id: str, pub name: str, pub ip: str }
+
+@derive(Copy, std.Eq)
+pub enum Phase { Idle, Trying, Live }
+
+/// The choices, as positions in their lists: three for the extra screen, three for the control.
+@derive(Copy, std.Eq, std.Show)
+pub struct Choice {
+    pub side: u32 = 0, pub quality: u32 = 0, pub room: u32 = 1
+    pub edge: u32 = 0, pub hold: u32 = 0
+    /// The pointer's speed on the iPad, as a place in `PACES`.
+    pub pace: u32 = 4
+}
+
+/// The words after `ipad-display run` for these choices.
+pub fn choice_words(ch: Choice) -> Vec<str> {
+    let side = match ch.side { 0 => "right", 1 => "left", _ => "auto" }
+    let size = match ch.quality { 0 => 1.0, 1 => 0.75, _ => 0.5 }
+    let mbps = match ch.quality { 0 => "40", 1 => "25", _ => "12" }
+    // On a Retina iPad 2 is the normal size of things; a smaller picture needs less to look the same.
+    let normal = match ch.room { 0 => 1.5, 1 => 2.0, _ => 2.5 }
+    let scale = std.num.max((normal * size * 4.0 + 0.5).to_u32(), 4).to_f64() / 4.0
+    ["--position", side, "--size", std.text.fmt_f64_fixed(size, 2), "--mbps", mbps, "--scale", std.text.fmt_f64_fixed(scale, 2)]
+}
+
+/// The words that choose this iPad. `cable` tells whether one is on the cable too.
+pub fn pad_words(p: Pad, cable: bool) -> Vec<str> {
+    // Without --wifi a cable plugged in later takes over by itself.
+    if p.way == "usb" { [] } else if cable { ["--wifi", "--ipad", p.name.clone()] } else { ["--ipad", p.name.clone()] }
+}
+
+pub fn save_choice(ch: Choice) -> str { "side=${ch.side}\nquality=${ch.quality}\nroom=${ch.room}\nedge=${ch.edge}\nhold=${ch.hold}\npace=${ch.pace}\n" }
+
+pub fn load_choice(text: str) -> Choice {
+    let ch = Choice {}
+    for line in text.split("\n") {
+        let cut = line.find("=") catch { NotFound { .. } => { continue } }
+        let n = std.num.parse_u64(line[cut + 1..].trim()) ?? 99
+        if n > (if line.starts_with("edge") { 3 } else if line.starts_with("hold") { 1 } else if line.starts_with("pace") { 8 } else { 2 }) { continue }
+        match line[..cut] {
+            "side" => ch.side = n.to_u32(),
+            "quality" => ch.quality = n.to_u32(),
+            "room" => ch.room = n.to_u32(),
+            "edge" => ch.edge = n.to_u32(),
+            "hold" => ch.hold = n.to_u32(),
+            // 0.5.0 stored "speed", which meant twice to four times as much.
+            "pace" => ch.pace = n.to_u32(),
+            _ => {}
+        }
+    }
+    ch
+}
+
+/// The iPads in a `pads` line; `.None` when it is another line.
+pub fn read_pads(line: str) -> Option<Vec<Pad>> {
+    let c = std.json.Cursor.new(line)
+    if (c.str_or("ev", "") ?? "") != "pads" { return .None }
+    let out: Vec<Pad> = []
+    if (c.opt_field("list") ?? .None) is .Some(l) {
+        let list = l
+        while (list.next_elem() ?? .None) is .Some(e) {
+            out.push(Pad { way: e.str_or("way", "") ?? "", id: e.str_or("id", "") ?? "", name: e.str_or("name", "") ?? "", ip: e.str_or("ip", "") ?? "" })
+        }
+    }
+    .Some(move out)
+}
+
+/// The command's English reasons in words for the window.
+pub fn reason(why: str) -> str {
+    if why.contains("app is not open") || why.contains("open the OpenDisplay app and keep") { return "Buka app OpenDisplay di iPad." }
+    if why.contains("tap Trust") { return "Buka kunci iPad, lalu ketuk Percayai." }
+    if why.contains("usbmuxd is running but does not answer") { return "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi." }
+    if why.contains("sleeping") { return "iPad terkunci. Buka kuncinya untuk melanjutkan." }
+    if why.contains("closing") || why.contains("closed the connection") { return "App OpenDisplay di iPad ditutup." }
+    if why.contains("moving to it") { return "Pindah ke kabel." }
+    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka app OpenDisplay, dan pakai Wi-Fi yang sama." }
+    if why.contains("not on a network") { return "Laptop tidak tersambung ke jaringan." }
+    if why.contains("silent for") { return "iPad berhenti menjawab." }
+    if why.contains("no encoder works") { return "Encoder video tidak bisa dipakai. Jalankan ipad-display doctor di terminal." }
+    brief(why)
+}
+
+/// The start of a reason that has no words of its own here: a window is no place for a whole log.
+pub fn brief(why: str) -> str {
+    let out: Vec<str> = []
+    for w in why.split("\n")[0].split(" ") {
+        if out.len() == 24 {
+            out.push("…")
+            break
+        }
+        out.push(w.clone())
+    }
+    std.text.join(out, " ")
+}
+
+pub struct Ui {
+    window: u64, overlay: u64
+    /// The switch between the two pages, and the pages.
+    switch: u64, screen: u64, control: ControlUi
+    title: u64, subtitle: u64, spinner: u64, main: u64
+    pads: u64, rows: Vec<u64>
+    stats: u64, fps: u64, delay: u64, mbps: u64
+    side: u64, quality: u64, room: u64
+}
+
+pub struct App {
+    ui: Ui
+    phase: Phase
+    list: Vec<Pad>
+    listed: bool
+    scan: u64
+    run: u64
+    /// The iPad to connect to once the running command has ended.
+    next: Option<Pad>
+    current: Option<Pad>
+    /// The iPad that was connected last, also from an earlier day.
+    last: Option<Pad>
+    last_file: str
+    choice: Choice
+    bin: str
+    config: str
+    /// Whether the user asked the running command to stop.
+    stopping: bool
+    /// Whether the last command ended by itself with an error on show.
+    failed: str
+    told_hidden: bool
+    shown: bool
+    /// The window was closed into the tray, so the program stays until told to quit.
+    stays: bool
+    control: Control
+}
+
+const CSS: str = "
+.hero { padding: 18px 0 6px 0; }
+.stat { padding: 12px 6px; border-radius: 14px; background: alpha(currentColor, 0.05); }
+.stat-value { font-size: 1.35em; font-weight: 700; font-feature-settings: 'tnum'; }
+.stat-name { font-size: 0.85em; }
+.code { font-size: 2.4em; font-weight: 800; letter-spacing: 4px; font-feature-settings: 'tnum'; }
+.rescue { padding: 14px 16px; border-radius: 14px; background: alpha(@accent_bg_color, 0.12); }
+"
+
+priv fn margins(w: u64, side: i32, top: i32, bottom: i32) needs { Gtk } {
+    Gtk.margin_start(w, side)
+    Gtk.margin_end(w, side)
+    Gtk.margin_top(w, top)
+    Gtk.margin_bottom(w, bottom)
+}
+
+/// One number with its name under it; returns the tile and the number's label.
+priv fn tile(name: str) -> (u64, u64) needs { Gtk } {
+    let b = Gtk.box(1, 2)
+    Gtk.css(b, c("stat"))
+    Gtk.hexpand(b, 1)
+    let v = Gtk.label(c("–"))
+    Gtk.css(v, c("stat-value"))
+    let n = Gtk.label(c(name))
+    Gtk.css(n, c("dim-label"))
+    Gtk.css(n, c("stat-name"))
+    Gtk.append(b, v)
+    Gtk.append(b, n)
+    (b, v)
+}
+
+pub fn combo(group: u64, title: str, subtitle: str, texts: str, chosen: u32) -> u64 needs { Gtk, Gui } {
+    let r = Gtk.combo()
+    Gtk.row_title(r, c(title))
+    if !subtitle.is_empty() { Gtk.row_subtitle(r, c(subtitle)) }
+    Gtk.combo_model(r, Gui.texts(c(texts)))
+    Gtk.combo_set(r, chosen)
+    Gui.on(r, c("notify::selected"), ID_CHOICE)
+    Gtk.group_add(group, r)
+    r
+}
+
+priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
+    Gui.css(c(CSS))
+    let window = Gtk.window(Gui.app())
+    Gtk.title(window, c("iPad Display"))
+    Gtk.icon_name(window, c("ipad-display"))
+    Gtk.size(window, 420, 720)
+    Gui.on_close(window)
+
+    let both = Gtk.box(1, 0)
+    margins(both, 18, 6, 24)
+    let switch = Gui.pages(c("Layar tambahan"), c("Kendali iPad"))
+    Gui.on(switch, c("notify::active"), ID_PAGE)
+    Gtk.append(both, switch)
+    let page = Gtk.box(1, 20)
+    Gtk.append(both, page)
+    let control = build_control(both, ch)
+
+    let hero = Gtk.box(1, 8)
+    Gtk.css(hero, c("hero"))
+    let icon = Gtk.image(c("ipad-display"))
+    Gtk.image_size(icon, 96)
+    let title = Gtk.label(c(""))
+    Gtk.css(title, c("title-2"))
+    let subtitle = Gtk.label(c(""))
+    Gtk.css(subtitle, c("dim-label"))
+    Gtk.wrap(subtitle, 1)
+    Gtk.justify(subtitle, 2)
+    let spinner = Gtk.spinner()
+    Gtk.request(spinner, 24, 24)
+    Gtk.halign(spinner, CENTER)
+    let main = Gtk.button(c("Putuskan"))
+    Gtk.css(main, c("pill"))
+    Gtk.halign(main, CENTER)
+    Gtk.margin_top(main, 8)
+    Gui.on(main, c("clicked"), ID_MAIN)
+    for w in [icon, title, subtitle, spinner, main] { Gtk.append(hero, w) }
+    Gtk.append(page, hero)
+
+    let stats = Gtk.box(0, 10)
+    Gtk.homogeneous(stats, 1)
+    let fps = tile("gambar per detik")
+    let delay = tile("jeda ke iPad")
+    let mbps = tile("Mbps")
+    for w in [fps.0, delay.0, mbps.0] { Gtk.append(stats, w) }
+    Gtk.append(page, stats)
+
+    let pads = Gtk.group()
+    Gtk.group_title(pads, c("iPad"))
+    Gtk.append(page, pads)
+
+    let settings = Gtk.group()
+    Gtk.group_title(settings, c("Pengaturan"))
+    let side = combo(settings, "Posisi layar", "", "Di kanan laptop\nDi kiri laptop\nAtur sendiri", ch.side)
+    let quality = combo(settings, "Kualitas", "", "Tajam\nSeimbang\nHemat", ch.quality)
+    let room = combo(settings, "Ukuran tampilan", "", "Lebih luas\nNormal\nLebih besar", ch.room)
+    Gtk.append(page, settings)
+
+    let clamp = Gtk.clamp()
+    Gtk.clamp_size(clamp, 440)
+    Gtk.clamp_child(clamp, both)
+    let scroller = Gtk.scroller()
+    Gtk.scroller_policy(scroller, 2, 1)
+    Gtk.scroller_child(scroller, clamp)
+    Gtk.vexpand(scroller, 1)
+    let overlay = Gtk.overlay()
+    Gtk.overlay_child(overlay, scroller)
+    let view = Gtk.toolbar_view()
+    Gtk.top_bar(view, Gtk.header_bar())
+    Gtk.toolbar_content(view, overlay)
+    Gtk.window_content(window, view)
+    Ui {
+        window, overlay, switch, screen: page, control, title, subtitle, spinner, main, pads, rows: [],
+        stats, fps: fps.1, delay: delay.1, mbps: mbps.1, side, quality, room,
+    }
+}
+
+/// Fills the list of iPads anew.
+priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
+    for r in a.ui.rows { Gtk.group_remove(a.ui.pads, r) }
+    a.ui.rows = []
+    for i in 0..a.list.len() {
+        let p = a.list[i]
+        let cable = p.way == "usb"
+        let r = Gtk.row()
+        // Names come from the network: they are text, never markup.
+        Gtk.row_markup(r, 0)
+        Gtk.row_title(r, c(if p.name.is_empty() { "iPad" } else { p.name }))
+        Gtk.row_subtitle(r, c(if cable { "Kabel USB" } else { "Wi-Fi" }))
+        let icon = Gtk.image(c(if cable { "drive-harddisk-usb-symbolic" } else { "network-wireless-symbolic" }))
+        Gtk.row_prefix(r, icon)
+        let b = Gtk.button(c("Sambungkan"))
+        Gtk.valign(b, CENTER)
+        if i == 0 { Gtk.css(b, c("suggested-action")) }
+        Gui.on(b, c("clicked"), ID_PAD + i.to_u32())
+        Gtk.row_suffix(r, b)
+        Gtk.group_add(a.ui.pads, r)
+        a.ui.rows.push(r)
+    }
+    if a.list.len() == 0 {
+        let r = Gtk.row()
+        Gtk.row_title(r, c(if a.listed { "Belum ada iPad" } else { "Mencari iPad…" }))
+        Gtk.row_subtitle(r, c("Buka app OpenDisplay di iPad, lalu colok kabel atau pakai Wi-Fi yang sama."))
+        let s = Gtk.spinner()
+        Gtk.request(s, 18, 18)
+        Gtk.row_prefix(r, s)
+        Gtk.group_add(a.ui.pads, r)
+        a.ui.rows.push(r)
+    }
+}
+
+priv fn App.head(a: App, title: str, subtitle: str) needs { Gtk } {
+    Gtk.set_label(a.ui.title, c(title))
+    Gtk.set_label(a.ui.subtitle, c(subtitle))
+    Gtk.visible(a.ui.subtitle, if subtitle.is_empty() { 0 } else { 1 })
+}
+
+/// Shows the parts that belong to the phase.
+priv fn App.enter(mut a: App, phase: Phase) needs { Gtk, Gui } {
+    a.phase = phase
+    Gtk.visible(a.ui.spinner, if phase == .Trying { 1 } else { 0 })
+    Gtk.visible(a.ui.main, if phase == .Idle { 0 } else { 1 })
+    Gtk.set_button(a.ui.main, c(if phase == .Trying { "Batal" } else { "Putuskan" }))
+    Gtk.visible(a.ui.stats, if phase == .Live { 1 } else { 0 })
+    Gtk.visible(a.ui.pads, if phase == .Idle { 1 } else { 0 })
+    if phase == .Live && a.current is .Some(p) {
+        a.last = .Some(p.clone())
+    }
+    if phase == .Idle {
+        a.head("Belum tersambung", if a.failed.is_empty() { "iPad jadi layar kedua laptopmu." } else { a.failed })
+        a.look_around()
+    }
+}
+
+/// Starts looking for iPads.
+priv fn App.look_around(mut a: App) needs { Gtk, Gui } {
+    // Behind the tray icon nobody sees the list, and looking costs battery.
+    if a.scan != 0 || !a.shown { return }
+    a.listed = false
+    a.scan = Gui.spawn(CHILD_LIST, c("${a.bin}\nlist\n--events"))
+    if a.scan == 0 { a.head("Perintah ipad-display tidak ketemu", "Pasang ulang paketnya.") }
+    a.list = []
+    a.show_pads()
+}
+
+pub fn App.connect(mut a: App, p: Pad) needs { Gtk, Gui } {
+    a.failed = ""
+    if a.control.run != 0 {
+        // One at a time: the screen follows once the control has let go.
+        a.next = .Some(p.clone())
+        a.stop_control()
+        return
+    }
+    a.next = .None
+    a.stopping = false
+    if a.scan != 0 { Gui.stop(a.scan) }
+    let cable = false
+    for q in a.list { if q.way == "usb" { cable = true } }
+    let words: Vec<str> = [a.bin.clone(), "run", "--events"]
+    for w in pad_words(p, cable) { words.push(w.clone()) }
+    for w in choice_words(a.choice) { words.push(w.clone()) }
+    a.current = .Some(p.clone())
+    a.run = Gui.spawn(CHILD_RUN, c(std.text.join(words, "\n")))
+    if a.run == 0 {
+        a.failed = "Perintah ipad-display tidak ketemu. Pasang ulang paketnya."
+        a.enter(.Idle)
+        return
+    }
+    a.enter(.Trying)
+    a.head("Menyambungkan…", if p.way == "usb" { "Lewat kabel USB" } else { "${p.name} lewat Wi-Fi" })
+}
+
+/// Says it with a notification when the window is not there to say it.
+pub fn App.tell_away(a: App, title: str, why: str) needs { Gtk, Gui } {
+    if a.shown || why.is_empty() { return }
+    let n = Gtk.note(c(title))
+    Gtk.note_body(n, c(why))
+    Gtk.notify(Gui.app(), c("stopped"), n)
+}
+
+priv fn save_last(file: str, p: Pad) needs { std.sys.Fs } {
+    std.sys.Fs.create_dir(file[..file.rfind("/") ?? 0]) catch { _ => {} }
+    std.sys.Fs.write_atomic(file, std.bytes.of_str("${p.way}\n${p.name.replace("\n", " ")}\n")) catch { _ => {} }
+}
+
+/// One line from the running command.
+priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
+    if a.stopping { return }
+    let j = std.json.Cursor.new(line)
+    let why = reason(j.str_or("why", "") ?? "")
+    match j.str_or("ev", "") ?? "" {
+        "connected" => {
+            a.enter(.Live)
+            if a.last is .Some(p) { save_last(a.last_file, p) }
+            let way = if (j.str_or("way", "") ?? "") == "usb" { "Kabel USB" } else { "Wi-Fi" }
+            let w = (j.f64_or("width", 0.0) ?? 0.0).to_u32()
+            let h = (j.f64_or("height", 0.0) ?? 0.0).to_u32()
+            a.head("Tersambung", "$way, $w × $h")
+            for l in [a.ui.fps, a.ui.delay, a.ui.mbps] { Gtk.set_label(l, c("–")) }
+        }
+        "stats" => {
+            let fps = (j.f64_or("fps", 0.0) ?? 0.0).to_u32()
+            let delay = (j.f64_or("delay", 0.0) ?? 0.0).to_u32()
+            // A still desktop sends nothing, which is not zero speed.
+            Gtk.set_label(a.ui.fps, c(if fps == 0 { "diam" } else { "$fps" }))
+            Gtk.set_label(a.ui.delay, c(if delay == 0 { "–" } else { "$delay ms" }))
+            Gtk.set_label(a.ui.mbps, c(std.text.fmt_f64_fixed(j.f64_or("mbps", 0.0) ?? 0.0, 1)))
+        }
+        "reconnecting" => {
+            a.enter(.Trying)
+            a.head("Menyambungkan lagi…", why)
+        }
+        "waiting" | "ended" => {
+            a.enter(.Trying)
+            a.head("Menunggu iPad…", why)
+        }
+        "failed" => a.failed = move why,
+        _ => {}
+    }
+}
+
+/// The running command has ended.
+priv fn App.ended(mut a: App) needs { Gtk, Gui } {
+    a.run = 0
+    if a.next is .Some(p) {
+        a.connect(p.clone())
+        return
+    }
+    if a.control.next {
+        a.enter(.Idle)
+        a.start_control()
+        return
+    }
+    if !a.stopping && a.failed.is_empty() { a.failed = "Sambungan berhenti. Coba sambungkan lagi." }
+    a.tell_away("Layar tambahan berhenti", a.failed)
+    a.enter(.Idle)
+}
+
+pub fn App.stop(mut a: App) needs { Gtk, Gui } {
+    a.stopping = true
+    a.next = .None
+    Gtk.hide_toasts(a.ui.overlay)
+    if a.run != 0 {
+        Gui.stop(a.run)
+        a.head("Memutuskan…", "")
+    }
+}
+
+priv fn App.chosen(mut a: App) needs { Gtk, Gui, std.sys.Fs } {
+    let k = a.ui.control
+    let ch = Choice {
+        side: Gtk.combo_get(a.ui.side), quality: Gtk.combo_get(a.ui.quality), room: Gtk.combo_get(a.ui.room),
+        edge: Gtk.combo_get(k.edge), hold: Gtk.combo_get(k.hold), pace: Gui.slider_at(k.pace),
+    }
+    if ch == a.choice { return }
+    let was = a.choice
+    let screen = ch.side != was.side || ch.quality != was.quality || ch.room != was.room
+    a.choice = ch
+    std.sys.Fs.create_dir(a.config[..a.config.rfind("/") ?? 0]) catch { _ => {} }
+    std.sys.Fs.write_atomic(a.config, std.bytes.of_str(save_choice(ch))) catch { _ => {} }
+    if ch.pace != was.pace {
+        a.send_pace()
+        if !screen && ch.edge == was.edge && ch.hold == was.hold { return }
+    }
+    if screen && a.run == 0 { return }
+    if !screen && a.control.run == 0 { return }
+    Gtk.hide_toasts(a.ui.overlay)
+    let t = Gtk.toast(c("Perlu sambung ulang"))
+    Gtk.toast_button(t, c("Terapkan"))
+    Gui.on(t, c("button-clicked"), ID_AGAIN)
+    Gtk.show_toast(a.ui.overlay, t)
+}
+
+/// The tray's menu: one entry a line, "ID LABEL", with "-" before one that cannot be pressed.
+pub fn tray_menu(status: str, screen: bool, control: bool, last: str, paired: bool) -> str {
+    let first = if screen { "${ID_STOP} Putuskan layar tambahan" } else if last.is_empty() { "${ID_LAST} Sambungkan layar tambahan…" } else { "${ID_LAST} Sambungkan layar ke $last" }
+    let second = if control { "${ID_FLIP} Matikan Kendali iPad" } else if paired { "${ID_FLIP} Nyalakan Kendali iPad" } else { "${ID_FLIP} Pasangkan Kendali iPad…" }
+    "-${ID_TELL} $status\n0\n$first\n$second\n0\n${ID_SHOW} Buka jendela\n${ID_QUIT} Keluar"
+}
+
+/// One line on where things stand.
+priv fn App.status(a: App) -> str {
+    let pad = if a.current is .Some(p) { if p.name.is_empty() { "iPad" } else { p.name.clone() } } else { "iPad" }
+    let other = if a.control.pad.is_empty() { "iPad" } else { a.control.pad.clone() }
+    if a.phase == .Live { return "Tersambung ke $pad" }
+    if a.phase == .Trying { return "Menyambungkan ke $pad…" }
+    match a.control.state {
+        .Off => "Belum tersambung",
+        .Ready => if a.control.failed.is_empty() { "Kursor siap menyeberang ke $other" } else { "Kursor belum bisa menyeberang" },
+        .There => "Kursor ada di $other",
+        .Waiting => "Menunggu $other…",
+        _ => "Menyalakan Kendali iPad…",
+    }
+}
+
+/// Brings the tray icon up to date.
+priv fn App.show_tray(a: App) needs { Gui } {
+    let status = a.status()
+    let on = a.phase == .Live || a.control.state == .Ready || a.control.state == .There
+    let last = if a.last is .Some(p) { if p.name.is_empty() { "iPad" } else { p.name.clone() } } else { "" }
+    Gui.tray(c(if on { "ipad-display-on-symbolic" } else { "ipad-display-symbolic" }), c("iPad Display: $status"),
+        c(tray_menu(status, a.phase != .Idle, a.control.state != .Off, last, !a.control.pad.is_empty())))
+}
+
+/// Brings the window to the front, on the page of the control or of the screen.
+pub fn App.open(mut a: App, control: bool) needs { Gtk, Gui } {
+    Gtk.page_set(a.ui.switch, if control { 1 } else { 0 })
+    a.show_window()
+}
+
+priv fn App.show_window(mut a: App) needs { Gtk, Gui } {
+    a.shown = true
+    a.stays = false
+    Gtk.visible(a.ui.window, 1)
+    Gtk.present(a.ui.window)
+    if a.phase == .Idle { a.look_around() }
+}
+
+/// Reads the iPad connected last: how it was connected, and its name.
+pub fn read_last(text: str) -> Option<Pad> {
+    let lines = text.split("\n")
+    if lines.len() < 2 || (lines[0] != "usb" && lines[0] != "wifi") { return .None }
+    .Some(Pad { way: lines[0].clone(), id: "", name: lines[1].clone(), ip: "" })
+}
+
+/// Closing the window leaves the icon in the tray. Without a tray it keeps what is connected;
+/// otherwise the program ends.
+priv fn App.closed(mut a: App) -> bool needs { Gtk, Gui } {
+    let tray = Gui.in_tray() != 0
+    let idle = a.run == 0 && a.control.run == 0
+    if idle && !tray { return true }
+    Gtk.visible(a.ui.window, 0)
+    a.shown = false
+    a.stays = tray
+    if idle && a.scan != 0 { Gui.stop(a.scan) }
+    if !a.told_hidden {
+        a.told_hidden = true
+        let n = Gtk.note(c(if a.run != 0 { "iPad tetap tersambung" } else if a.control.run != 0 { "Kendali iPad tetap menyala" } else { "iPad Display tetap siap" }))
+        if tray {
+            Gtk.note_body(n, c("Atur lewat ikonnya di baris atas layar."))
+            Gtk.note_button(n, c("Keluar"), c("app.keluar"))
+        } else {
+            Gtk.note_body(n, c("Buka iPad Display lagi untuk mengatur atau mematikannya."))
+            Gtk.note_button(n, c("Matikan"), c("app.putuskan"))
+        }
+        Gtk.notify(Gui.app(), c("hidden"), n)
+    }
+    false
+}
+
+/// A picture of the window in each phase, for looking at it without a screen.
+priv fn rehearse(mut a: App, folder: str) needs { Gtk, Gui, std.sys.Fs } {
+    let _ = Gui.picture(a.ui.window, c("$folder/mencari.png"))
+    a.list = [
+        Pad { way: "usb", id: "1", name: "iPad", ip: "" },
+        Pad { way: "wifi", id: "2", name: "iPad Rumah", ip: "192.168.1.20:9000" },
+    ]
+    a.show_pads()
+    let _ = Gui.picture(a.ui.window, c("$folder/ketemu.png"))
+    a.enter(.Trying)
+    a.head("Menyambungkan…", "Lewat kabel USB")
+    let _ = Gui.picture(a.ui.window, c("$folder/menyambung.png"))
+    a.hear("{\"ev\":\"connected\",\"way\":\"usb\",\"width\":2360,\"height\":1640}")
+    a.hear("{\"ev\":\"stats\",\"fps\":60,\"mbps\":21.4,\"delay\":24,\"held\":0}")
+    let _ = Gui.picture(a.ui.window, c("$folder/tersambung.png"))
+    a.enter(.Idle)
+    Gtk.page_set(a.ui.switch, 1)
+    Gtk.visible(a.ui.screen, 0)
+    Gtk.visible(a.ui.control.page, 1)
+    let steps: Vec<(str, str, str)> = [
+        ("baru", "", ""), ("pairing", "pairing", "laptop"), ("kode", "confirm", "482916\niPad Rumah"),
+        ("siap", "ready", "iPad Rumah"), ("diipad", "ipad", "iPad Rumah"),
+    ]
+    for s in steps {
+        if s.1.is_empty() { a.show_control(.Off) } else { a.hear_control("{\"ev\":\"state\",\"state\":\"${s.1}\",\"detail\":${std.json.encode(s.2)}}") }
+        let _ = Gui.picture(a.ui.window, c("$folder/kendali-${s.0}.png"))
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    provide { Gui, Gtk } {
+        let started = Gui.start(c(APP_ID))
+        if started < 0 {
+            std.sys.Stdio.eprintln("ipad-display-gui: no display to open a window on")
+            return 1
+        }
+        if started == 0 { return 0 }
+        let home = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.config"
+        let config = "$home/ipad-display/window.conf"
+        let choice = load_choice(std.sys.Fs.read_text(config) ?? "")
+        let a = App {
+            ui: build(choice), phase: .Idle, list: [], listed: false, scan: 0, run: 0, next: .None, current: .None,
+            last: read_last(std.sys.Fs.read_text("$home/ipad-display/last") ?? ""), last_file: "$home/ipad-display/last",
+            choice, bin: std.sys.Env.var("IPAD_DISPLAY_BIN") ?? "ipad-display", config, stopping: false, failed: "",
+            told_hidden: false, shown: true, stays: false,
+            control: Control {
+                run: 0, state: .Off, pad: "", next: false, stopping: false, failed: "", again: false, pace: 0,
+                bin: std.sys.Env.var("IPAD_CONTROL_BIN") ?? "ipad-control", file: "$home/ipad-control/ipad",
+            },
+        }
+        a.load_paired()
+        a.show_control(.Off)
+        Gui.action(c("putuskan"), ID_STOP)
+        Gui.action(c("keluar"), ID_QUIT)
+        a.enter(.Idle)
+        Gtk.present(a.ui.window)
+        if std.sys.Env.var("IPAD_DISPLAY_PICTURES") is .Some(folder) {
+            rehearse(mut a, folder)
+            Gui.stop(a.scan)
+            return 0
+        }
+        let text = Vec.filled<u8>(65536, 0)
+        while true {
+            a.show_tray()
+            let ev = Event {}
+            let n = Gui.next(mut ev, mut text).to_u64()
+            match ev.kind {
+                EV_SHOW => a.show_window(),
+                EV_CLOSE => if a.closed() { break },
+                EV_LINE => {
+                    let line = std.text.from_utf8_lossy(text.view_of()[0..n])
+                    if ev.id == CHILD_RUN { a.hear(line) }
+                    if ev.id == CHILD_CONTROL { a.hear_control(line) }
+                    if ev.id == CHILD_LIST && a.phase == .Idle && read_pads(line) is .Some(found) {
+                        if found != a.list || !a.listed {
+                            a.listed = true
+                            a.list = found.clone()
+                            a.show_pads()
+                        }
+                    }
+                }
+                EV_EXIT => {
+                    if ev.id == CHILD_FORGET {
+                        a.load_paired()
+                        a.show_control(.Off)
+                    } else if ev.id == CHILD_RUN || ev.id == CHILD_CONTROL {
+                        if ev.id == CHILD_RUN { a.ended() } else {
+                            a.load_paired()
+                            a.control_ended()
+                        }
+                        // Nothing left to look after when the window is closed.
+                        if !a.shown && !a.stays && a.run == 0 && a.control.run == 0 { break }
+                    } else {
+                        a.scan = 0
+                        a.listed = false
+                        if a.phase == .Idle { a.look_around() }
+                    }
+                }
+                EV_SIGNAL => {
+                    if ev.id == ID_MAIN { a.stop() }
+                    if ev.id == ID_STOP {
+                        a.stop()
+                        a.stop_control()
+                    }
+                    if ev.id == ID_PAGE {
+                        let second = Gtk.page_get(a.ui.switch) == 1
+                        Gtk.visible(a.ui.screen, if second { 0 } else { 1 })
+                        Gtk.visible(a.ui.control.page, if second { 1 } else { 0 })
+                    }
+                    if ev.id == ID_QUIT { break }
+                    if ev.id == ID_SHOW { a.show_window() }
+                    if ev.id == ID_LAST && a.run == 0 {
+                        if a.last is .Some(p) { a.connect(p.clone()) } else { a.open(false) }
+                    }
+                    if ev.id == ID_CONTROL { a.press_control() }
+                    if ev.id == ID_FLIP {
+                        if a.control.state != .Off { a.stop_control() } else {
+                            if a.control.pad.is_empty() { a.open(true) }
+                            a.start_control()
+                        }
+                    }
+                    if ev.id == ID_NO { a.refuse_control() }
+                    if ev.id == ID_FORGET && a.control.run == 0 { let _ = Gui.spawn(CHILD_FORGET, c("${a.control.bin}\nforget")) }
+                    if ev.id == ID_AGAIN && a.control.run != 0 {
+                        a.control.again = true
+                        Gui.stop(a.control.run)
+                    }
+                    if ev.id == ID_CHOICE || ev.id == ID_PACE { a.chosen() }
+                    if ev.id == ID_AGAIN && a.run != 0 {
+                        a.stopping = true
+                        a.next = if a.current is .Some(p) { .Some(p.clone()) } else { .None }
+                        Gui.stop(a.run)
+                    }
+                    if ev.id >= ID_PAD && (ev.id - ID_PAD).to_u64() < a.list.len() && a.run == 0 {
+                        a.connect(a.list[(ev.id - ID_PAD).to_u64()].clone())
+                    }
+                }
+                _ => {}
+            }
+        }
+        if a.scan != 0 { Gui.stop(a.scan) }
+        if a.control.run != 0 { Gui.stop(a.control.run) }
+        0
+    }
+}

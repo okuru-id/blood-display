@@ -1,0 +1,124 @@
+/// The cable: usbmuxd lists the devices plugged in and turns its socket into a pipe to a port on one.
+namespace ipad_display
+
+pub const USBMUXD: str = "/var/run/usbmuxd"
+/// The port the OpenDisplay app listens on.
+pub const APP_PORT: u16 = 9000
+
+pub struct UsbDevice { pub id: u64, pub udid: str }
+
+priv fn request(kind: str, extra: str) -> str {
+    let s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>"
+    s.push("<key>MessageType</key><string>$kind</string>")
+    s.push("<key>ProgName</key><string>ipad-display</string>")
+    s.push("<key>ClientVersionString</key><string>ipad-display</string>")
+    s.push(extra)
+    s.push("</dict></plist>\n")
+    s
+}
+
+/// One request, one reply. A usbmuxd that hangs is reported as such.
+priv fn exchange(mut p: Pipe, kind: str, extra: str, tag: u32) -> str needs { Posix } fails { Trouble } {
+    let body = request(kind, extra)
+    p.out.push_u32_le(16 + body.len().to_u32())
+    p.out.push_u32_le(1)
+    p.out.push_u32_le(8)
+    p.out.push_u32_le(tag)
+    p.out.push_str(body)
+    let _ = p.flush()
+    if !p.fill_until(16, 4000) { fail hung() }
+    let total = read_u32_le(p.inb.view_of(), 0).to_u64()
+    if total < 16 || total > 1_048_576 { fail Trouble.new("usbmuxd sent a message of $total bytes") }
+    if !p.fill_until(total, 4000) { fail hung() }
+    let text = std.text.from_utf8_lossy(p.inb.view_range(16, total))
+    p.inb.consume(total)
+    text
+}
+
+priv fn hung() -> Trouble {
+    Trouble.new("usbmuxd is running but does not answer. Unplug the iPad, run 'sudo systemctl kill -s KILL usbmuxd; sudo systemctl start usbmuxd', then plug it in again")
+}
+
+priv fn open_mux(socket: str) -> Pipe needs { Posix } fails { Trouble } {
+    open_unix(socket) catch {
+        std.os.Errno { code } => {
+            if code == 2 || code == 111 {
+                fail Trouble.new("usbmuxd is not running, which usually means no iPad is plugged in (or the cable only charges)")
+            }
+            if code == EAGAIN { fail hung() }
+            fail Trouble.new("cannot open $socket: ${std.os.Errno.message(std.os.Errno { code })}")
+        }
+    }
+}
+
+/// The text between `<open>` and `</close>` after the key `name`, inside `s`.
+pub fn plist_value(s: str, name: str) -> Option<str> {
+    let key = "<key>$name</key>"
+    let at = (s.find(key) catch { NotFound { .. } => { return .None } }) + key.len()
+    let gt = s.find_from(">", at) catch { NotFound { .. } => { return .None } }
+    let end = s.find_from("</", gt) catch { NotFound { .. } => { return .None } }
+    .Some(s[gt + 1..end].trim().clone())
+}
+
+/// The devices on a cable in a `ListDevices` answer. Ones paired over Wi-Fi are left out.
+pub fn parse_devices(xml: str) -> Vec<UsbDevice> {
+    let out: Vec<UsbDevice> = []
+    // Each device's details sit in the dictionary after its `Properties` key.
+    let parts = xml.split("<key>Properties</key>")
+    for i in 1..parts.len() {
+        let p = parts[i]
+        if (plist_value(p, "ConnectionType") ?? "") != "USB" { continue }
+        let id = std.num.parse_u64(plist_value(p, "DeviceID") ?? "") ?? 0
+        let udid = plist_value(p, "SerialNumber") ?? ""
+        if id > 0 { out.push(UsbDevice { id, udid: move udid }) }
+    }
+    move out
+}
+
+pub fn usb_devices(socket: str) -> Vec<UsbDevice> needs { Posix } fails { Trouble } {
+    let p = open_mux(socket)?
+    let xml = exchange(mut p, "ListDevices", "", 1) catch { e => { p.close(); fail e } }
+    p.close()
+    parse_devices(xml)
+}
+
+/// A pipe to the app on `dev`.
+pub fn usb_connect(socket: str, dev: UsbDevice) -> Pipe needs { Posix } fails { Trouble } {
+    let p = open_mux(socket)?
+    // usbmuxd wants the port in network byte order.
+    let port = ((APP_PORT & 255) << 8) | (APP_PORT >> 8)
+    let extra = "<key>DeviceID</key><integer>${dev.id}</integer><key>PortNumber</key><integer>$port</integer>"
+    let xml = exchange(mut p, "Connect", extra, 2) catch { e => { p.close(); fail e } }
+    let code = plist_value(xml, "Number") ?? "none"
+    if code == "0" { return move p }
+    p.close()
+    if code == "3" { fail Trouble.new("the iPad is connected, but the OpenDisplay app is not open on it") }
+    if code == "2" { fail Trouble.new("the iPad was unplugged") }
+    fail Trouble.new("usbmuxd could not reach the app (result $code)")
+}
+
+/// Asks usbmuxd to tell when a device is plugged in. `.None` while it does not run, which on Ubuntu is
+/// as long as no iPad is on a cable.
+pub fn usb_watch(socket: str) -> Option<Pipe> needs { Posix } {
+    let p = open_unix(socket, false) catch { _ => { return .None } }
+    let body = request("Listen", "")
+    p.out.push_u32_le(16 + body.len().to_u32())
+    p.out.push_u32_le(1)
+    p.out.push_u32_le(8)
+    p.out.push_u32_le(1)
+    p.out.push_str(body)
+    if !p.flush() { p.close(); return .None }
+    .Some(move p)
+}
+
+/// Whether a watched usbmuxd has announced a device on a cable.
+pub fn cable_seen(mut p: Pipe) -> bool {
+    while p.inb.len() >= 16 {
+        let total = read_u32_le(p.inb.view_of(), 0).to_u64()
+        if total < 16 || p.inb.len() < total { return false }
+        let text = std.text.from_utf8_lossy(p.inb.view_range(16, total))
+        p.inb.consume(total)
+        if (plist_value(text, "MessageType") ?? "") == "Attached" && (plist_value(text, "ConnectionType") ?? "") == "USB" { return true }
+    }
+    false
+}

@@ -1,0 +1,250 @@
+/// `ipad-control`: the laptop's pointer and keyboard on an iPad, over Bluetooth, across the screen
+/// edge.
+///
+/// SPDX-License-Identifier: GPL-3.0-only
+namespace ipad_control
+
+const USAGE: str = "ipad-control 0.2.0: use this laptop's pointer and keyboard on an iPad
+
+  ipad-control check            check this computer, change nothing
+  ipad-control run [options]    start; the first time, pair with the iPad (Ctrl+C stops it)
+  ipad-control pair [options]   the same, but pair anew, with this or another iPad
+  ipad-control forget           remove the pairing on this side
+
+Push the pointer into the screen edge to reach the iPad, push it back to return.
+Super+Shift+Esc always brings pointer and keyboard back.
+While it runs, type 'speed 0.7' (or 'scroll 0.7', 'flip on') and Enter to change that at once.
+
+options for run and pair:
+  --side SIDE         where the iPad stands: left, right, top or bottom (right)
+  --pad WxH           the iPad's screen in points, as you hold it (1180x820)
+  --push N            how far to push into the edge, in pixels (40)
+  --speed F           pointer speed on the iPad (1)
+  --scroll F          scrolling speed on the iPad (1)
+  --flip-scroll       turn the scrolling direction around
+  --same-keys         keep Ctrl and Super as they are; without it Ctrl acts as Command
+  --rate N            mouse reports per second (80)
+  --seconds N         stop after N seconds
+  --name NAME         what the iPad calls this laptop
+  --adapter NAME      which Bluetooth adapter, such as hci1
+"
+
+priv fn number(name: str, v: str, lo: f64, hi: f64) -> f64 fails { Trouble } {
+    let n = std.num.parse_f64(v) ?? -1.0
+    if !(n >= lo && n <= hi) { fail Trouble.new("$name takes a number from $lo to $hi, not '$v'") }
+    n
+}
+
+pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
+    let o = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--flip-scroll" { o.flip = true; continue }
+        if a == "--same-keys" { o.mac = false; continue }
+        if a == "--events" { o.events = true; continue }
+        if i >= args.len() { fail Trouble.new("$a is unknown or needs a value (see ipad-control --help)") }
+        let v = args[i].clone()
+        i += 1
+        match a {
+            "--side" => {
+                let .Some(s) = side_of(v) else { fail Trouble.new("--side takes left, right, top or bottom, not '$v'") }
+                o.side = s
+            }
+            "--pad" => {
+                let wh = v.split("x")
+                if wh.len() != 2 { fail Trouble.new("--pad takes a size such as 1180x820, not '$v'") }
+                o.pad_w = number(a, wh[0], 300.0, 5000.0)?
+                o.pad_h = number(a, wh[1], 300.0, 5000.0)?
+            }
+            "--push" => o.push = number(a, v, 0.0, 1000.0)?,
+            "--speed" => o.speed = number(a, v, 0.1, 10.0)?,
+            "--scroll" => o.scroll = number(a, v, 0.1, 10.0)?,
+            "--rate" => o.rate = number(a, v, 10.0, 250.0)?.to_u64(),
+            "--seconds" => o.seconds = number(a, v, 1.0, 86400.0)?.to_u64(),
+            "--adapter" => o.adapter = move v,
+            "--name" => o.name = move v,
+            _ => fail Trouble.new("unknown option $a (see ipad-control --help)"),
+        }
+    }
+    move o
+}
+
+priv fn session_address() -> str needs { std.sys.Env } {
+    std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? "unix:path=${std.sys.Env.var("XDG_RUNTIME_DIR") ?? "/run/user/1000"}/bus"
+}
+
+priv fn system_address() -> str needs { std.sys.Env } {
+    std.sys.Env.var("DBUS_SYSTEM_BUS_ADDRESS") ?? "unix:path=/run/dbus/system_bus_socket"
+}
+
+/// Where the paired iPad is remembered: its address on the first line, its name on the second.
+priv fn pad_file() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"
+    "$base/ipad-control/ipad"
+}
+
+priv fn load_pad() -> Pad needs { std.sys.Env, std.sys.Fs } {
+    let lines = (std.sys.Fs.read_text(pad_file()) ?? "").lines()
+    if lines.len() < 2 { return Pad { addr: "", name: "" } }
+    Pad { addr: lines[0].clone(), name: lines[1].clone() }
+}
+
+priv fn save_pad(p: Pad) needs { std.sys.Env, std.sys.Fs } fails { Trouble } {
+    let file = pad_file()
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(file) ?? ".")?
+        std.sys.write_text(file, "${p.addr}\n${p.name.replace("\n", " ")}\n")?
+    } catch { _ => fail Trouble.new("cannot write $file") }
+}
+
+/// This laptop's battery, which the iPad shows beside its name.
+priv fn battery() -> u8 needs { std.sys.Fs } {
+    for n in ["BAT0", "BAT1"] {
+        let t = std.sys.Fs.read_text("/sys/class/power_supply/$n/capacity") ?? ""
+        let v = std.num.parse_u64(t.trim()) ?? 101
+        if v <= 100 { return v.to_u8() }
+    }
+    100
+}
+
+priv fn mark(ok: bool, what: str, detail: str) needs { std.sys.Stdio } {
+    say("${if ok { "ok  " } else { "FAIL" }} $what: $detail")
+}
+
+/// Says what this computer has, and changes nothing.
+priv fn check(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let good = true
+    let desk = try Bus.open(session_address(), "session bus")
+    match move desk {
+        .Err(e) => { good = false; mark(false, "GNOME", e.what) }
+        .Ok(b) => {
+            let bus = move b
+            let caps = capture_support(mut bus)
+            let v = bus.property("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell", "ShellVersion") catch { Trouble { .. } => ("", Rd.new([])) }
+            let shell = v.1.string() ?? "unknown"
+            if caps & 3 != 3 { good = false }
+            mark(caps & 3 == 3, "GNOME", "Shell $shell, input capture ${if caps & 3 == 3 { "for pointer and keyboard" } else { "missing (needs GNOME 50 on Wayland)" }}")
+            bus.pipe.close()
+        }
+    }
+    let air = try {
+        let bus = Bus.open(system_address(), "system bus")?
+        let all = facts(mut bus)?
+        bus.pipe.close()
+        move all
+    }
+    match move air {
+        .Err(e) => { good = false; mark(false, "Bluetooth", e.what) }
+        .Ok(all) => {
+            for f in all {
+                if f.iface != ADAPTER || !f.name.is_empty() { continue }
+                say("     adapter ${f.path}: powered ${fact(all, f.path, ADAPTER, "Powered") ?? "?"}, roles ${fact(all, f.path, ADAPTER, "Roles") ?? "?"}, id ${fact(all, f.path, ADAPTER, "Modalias") ?? "?"}")
+                say("     adapter ${f.path}: advertisements free ${fact(all, f.path, "org.bluez.LEAdvertisingManager1", "SupportedInstances") ?? "none"}, in use ${fact(all, f.path, "org.bluez.LEAdvertisingManager1", "ActiveInstances") ?? "none"}")
+            }
+            let at = try pick_adapter(all, o.adapter)
+            match move at {
+                .Ok(p) => {
+                    let can = (fact(all, p, ADAPTER, "Roles") ?? "").contains("peripheral")
+                    if !can { good = false }
+                    mark(can, "Bluetooth", if can { "can act as a keyboard and mouse over Bluetooth LE" } else { "cannot act as a Bluetooth LE device" })
+                }
+                .Err(e) => { good = false; mark(false, "Bluetooth", e.what) }
+            }
+            let n: u64 = 0
+            for f in all { if f.iface == DEVICE && f.name == "Connected" && f.value == "yes" { n += 1 } }
+            say("     Bluetooth devices connected now: $n")
+        }
+    }
+    let p = load_pad()
+    say("     paired iPad: ${if p.addr.is_empty() { "none yet" } else { p.name }}")
+    say(if good { "ready: start with 'ipad-control run'" } else { "not ready: see the FAIL lines above" })
+    if good { 0 } else { 1 }
+}
+
+/// Lets one iPad pair, with the person's yes in the terminal. It stays connected.
+priv fn pair(o: Options) -> Ble needs { Posix, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Trouble } {
+    let b = Ble.open(system_address(), o.adapter, o.name, Pad { addr: "", name: "" }, battery())?
+    b.offer()?
+    b.accept_pairing()?
+    b.advertise()?
+    say("On the iPad, open Settings > Bluetooth and tap '${b.name}'. Waiting for 3 minutes...")
+    let _ = tell(o, "pairing", b.name)
+    let end = now_ms() + 180_000
+    let asked = false
+    while now_ms() < end {
+        let fds: [PollFd; 2] = [PollFd { fd: b.bus.pipe.fd, events: POLLIN, revents: 0 }, PollFd { fd: 0, events: if asked { POLLIN } else { 0 }, revents: 0 }]
+        let _ = Posix.poll(mut fds, 500) ?? 0
+        if fds[0].revents != 0 && !b.bus.pipe.fill() { fail Trouble.new("the system bus closed the connection") }
+        if window_gone(o) { fail Trouble.new("the window is gone") }
+        let _ = b.turn()?
+        if b.wish is .None {
+            // The iPad took its request back.
+            if asked { let _ = tell(o, "pairing", b.name) }
+            asked = false
+        }
+        if b.wish.clone() is .Some(w) {
+            if !asked {
+                asked = true
+                let who = b.name_of(w.device)
+                let _ = tell(o, "confirm", "${w.code}\n$who")
+                say(if w.code.is_empty() { "'$who' wants to pair. Press Enter to accept, or type n and Enter to refuse." } else { "'$who' wants to pair. If the iPad shows ${w.code}, press Enter here and tap Pair there. Otherwise type n and Enter." })
+            } else if fds[1].revents != 0 {
+                let line = Vec.filled<u8>(64, 0)
+                let n = Posix.read(0, mut line) ?? 0
+                if n <= 0 { fail Trouble.new("pairing needs a terminal to answer in") }
+                asked = false
+                b.answer(line[0] != 'n' && line[0] != 'N')
+            }
+        }
+        if !b.live.is_empty() {
+            save_pad(b.pad)?
+            say("paired with ${b.pad.name}")
+            let _ = tell(o, "paired", b.pad.name)
+            b.settle()?
+            return move b
+        }
+    }
+    fail Trouble.new("no iPad paired within 3 minutes")
+}
+
+priv fn forget() needs { Posix, std.sys.Stdio, std.sys.Env, std.sys.Fs } fails { Trouble } {
+    let p = load_pad()
+    if p.addr.is_empty() { fail Trouble.new("no iPad is paired") }
+    let bus = Bus.open(system_address(), "system bus")?
+    let _ = forget_device(mut bus, p.addr)?
+    std.sys.Fs.remove(pad_file()) catch { _ => fail Trouble.new("cannot remove ${pad_file()}") }
+    say("forgot ${p.name}. On the iPad, also tap Forget This Device in Settings > Bluetooth.")
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
+    let args = std.os.args()
+    let verb = if args.len() > 0 { args[0].clone() } else { "" }
+    let rest: Vec<str> = []
+    for i in 1..args.len() { rest.push(args[i].clone()) }
+    provide { Posix, Ei } {
+        try {
+            match verb {
+                "check" => check(parse_options(rest)?),
+                "run" | "pair" => {
+                    let o = parse_options(rest)?
+                    let p = load_pad()
+                    try {
+                        let b = if verb == "pair" || p.addr.is_empty() { pair(o)? } else { serve(o, p, system_address(), battery())? }
+                        run(o, move b, system_address(), session_address(), battery())?
+                    } catch { e => { let _ = tell(o, "failed", e.what); fail e } }
+                    0
+                }
+                "forget" => { forget()?; 0 }
+                "-h" | "--help" | "help" => { say(USAGE); 0 }
+                _ => { say(USAGE); 2 }
+            }
+        } catch {
+            Trouble { what } => {
+                say("error: $what")
+                1
+            }
+        }
+    }
+}

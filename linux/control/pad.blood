@@ -1,0 +1,216 @@
+/// Where the iPad's pointer is, as far as anyone can tell.
+///
+/// A mouse only ever says how far it moved, and iPadOS never answers with a position. So on entry
+/// the pointer is pushed into the edge it comes through, which is a known place, and from then on
+/// every motion sent is added up. iPadOS speeds fast motion up, so the sum drifts; every push
+/// against an edge puts it right again.
+namespace ipad_control
+
+/// The side of the laptop's screens where the iPad stands.
+@derive(Copy, std.Eq, std.Show)
+pub enum Side { Left, Right, Top, Bottom }
+
+pub fn side_of(name: str) -> Option<Side> {
+    match name {
+        "left" => .Some(.Left),
+        "right" => .Some(.Right),
+        "top" => .Some(.Top),
+        "bottom" => .Some(.Bottom),
+        _ => .None,
+    }
+}
+
+/// Splits motion into the part leading out through `s` and the part along it.
+pub fn Side.split(s: Side, dx: f64, dy: f64) -> (f64, f64) {
+    match s {
+        .Right => (dx, dy),
+        .Left => (0.0 - dx, dy),
+        .Bottom => (dy, dx),
+        .Top => (0.0 - dy, dx),
+    }
+}
+
+/// The reverse of `split`.
+pub fn Side.join(s: Side, out: f64, along: f64) -> (f64, f64) {
+    match s {
+        .Right => (out, along),
+        .Left => (0.0 - out, along),
+        .Bottom => (along, out),
+        .Top => (along, 0.0 - out),
+    }
+}
+
+/// How hard to push into the edge on entry: further than any iPad is wide.
+const SLAM: f64 = 3000.0
+/// Motion added per report to bring the pointer to the right height. Small, so that iPadOS does
+/// not speed it up.
+const GLIDE: f64 = 24.0
+/// iPadOS carries the pointer further than the counts say when it moves fast. Counting the way in
+/// a little long makes a return come late rather than early.
+const AWAY_GAIN: f64 = 1.15
+
+/// What `--speed 1` sends of GNOME's motion. The iPad has fewer points across than the laptop has
+/// pixels, and it speeds the pointer up once more by itself.
+const BASE: f64 = 0.5
+
+/// The share of a motion that was in the hand, before GNOME sped it up. `u` is in pixels per ms.
+///
+/// The reverse of libinput's curve for mice at its default speed: up to 0.4 as it is, from there on
+/// 1.1 times the excess faster, and never more than twice as fast. Without this, a quick move
+/// is sped up twice, by GNOME and by iPadOS.
+pub fn unsped(u: f64) -> f64 {
+    if u <= 0.4 { return 1.0 }
+    let v = if u >= 2.618 { u / 2.0 } else { (std.f64.sqrt(0.3136 + 4.4 * u) - 0.56) / 2.2 }
+    std.num.clamp(v / u, 0.5, 1.0)
+}
+
+/// How fast the hand moves, evened out over a few reports.
+pub struct Pace { v: f64, at: u64 }
+
+pub fn Pace.new() -> Pace { Pace { v: 0.0, at: 0 } }
+
+/// What to multiply this motion with, for a pointer at `speed`.
+pub fn Pace.scale(mut p: Pace, dx: f64, dy: f64, now_ns: u64, speed: f64) -> f64 {
+    let gap = (now_ns - p.at).to_f64() / 1_000_000.0
+    let len = std.f64.sqrt(dx * dx + dy * dy)
+    // After a rest the motion is no older than a report or so.
+    let now = len / std.num.clamp(gap, 4.0, 13.0)
+    p.v = if gap > 60.0 { now } else { (p.v + now) / 2.0 }
+    p.at = now_ns
+    speed * BASE * unsped(p.v)
+}
+
+pub struct Pointer {
+    pub side: Side
+    /// The iPad's size in points: away from the laptop, and along the shared edge.
+    pub deep: f64
+    pub wide: f64
+    /// How much motion against the shared edge brings the pointer back.
+    pub push: f64
+    /// The estimate: distance from the shared edge, and place along it.
+    pub d: f64
+    pub a: f64
+    pushed: f64
+    /// Reports of entry motion still to send, and the way along the edge still to go.
+    slams: u32
+    glide: f64
+    /// Motion too small to send yet.
+    rest_x: f64
+    rest_y: f64
+}
+
+pub fn Pointer.new(side: Side, w: f64, h: f64, push: f64) -> Pointer {
+    let tall = side is .Left | .Right
+    Pointer {
+        side, deep: if tall { w } else { h }, wide: if tall { h } else { w }, push,
+        d: 0.0, a: (if tall { h } else { w }) / 2.0, pushed: 0.0, slams: 0, glide: 0.0, rest_x: 0.0, rest_y: 0.0,
+    }
+}
+
+/// The pointer comes in at `share` (0 to 1) of the way along the edge.
+pub fn Pointer.enter(mut p: Pointer, share: f64) {
+    let want = std.num.clamp(share, 0.0, 1.0) * p.wide
+    p.d = 0.0
+    p.pushed = 0.0
+    p.slams = 2
+    p.glide = want - p.a
+    p.rest_x = 0.0
+    p.rest_y = 0.0
+}
+
+/// Whether entry motion is still to be sent.
+pub fn Pointer.busy(p: Pointer) -> bool { p.slams > 0 || p.glide >= 1.0 || p.glide <= -1.0 }
+
+/// The next report's motion: the hand's own, plus what entry still needs.
+pub fn Pointer.step(mut p: Pointer, dx: f64, dy: f64) -> (i32, i32) {
+    let x = dx + p.rest_x
+    let y = dy + p.rest_y
+    if p.slams > 0 {
+        // The hand's motion waits, so that it is not lost in the push.
+        p.slams -= 1
+        p.rest_x = x
+        p.rest_y = y
+        let s = p.side.join(0.0 - SLAM, 0.0)
+        return (s.0.to_i32(), s.1.to_i32())
+    }
+    if p.busy() {
+        let g = std.num.clamp(p.glide, 0.0 - GLIDE, GLIDE)
+        p.glide -= g
+        p.a = std.num.clamp(p.a + g, 0.0, p.wide)
+        let s = p.side.join(0.0, g)
+        x += s.0
+        y += s.1
+    }
+    let ix = x.to_i32()
+    let iy = y.to_i32()
+    p.rest_x = x - ix.to_f64()
+    p.rest_y = y - iy.to_f64()
+    (ix, iy)
+}
+
+/// Follows the hand's motion. True when it has pushed back out through the shared edge.
+pub fn Pointer.follow(mut p: Pointer, dx: f64, dy: f64) -> bool {
+    let s = p.side.split(dx, dy)
+    p.a = std.num.clamp(p.a + s.1, 0.0, p.wide)
+    if s.0 > 0.0 {
+        p.pushed = 0.0
+        p.d = std.num.min(p.d + s.0 * AWAY_GAIN, p.deep)
+        return false
+    }
+    let d = p.d + s.0
+    if d < 0.0 {
+        p.pushed -= d
+        d = 0.0
+    }
+    p.d = d
+    p.pushed >= p.push
+}
+
+/// How far along the edge the pointer is, 0 to 1.
+pub fn Pointer.share(p: Pointer) -> f64 { if p.wide > 0.0 { p.a / p.wide } else { 0.5 } }
+
+/// A screen in GNOME's layout.
+@derive(Copy, std.Eq, std.Show)
+pub struct Zone { pub w: i32, pub h: i32, pub x: i32, pub y: i32 }
+
+/// A stretch of outer screen edge: at `at` across, from `from` to `to` along.
+@derive(Copy, std.Eq, std.Show)
+pub struct Edge { pub at: i32, pub from: i32, pub to: i32 }
+
+/// The outer edge of all screens on one side, without the stretches where another screen begins.
+pub fn outer_edges(zones: Vec<Zone>, side: Side) -> Vec<Edge> {
+    let out: Vec<Edge> = []
+    let tall = side is .Left | .Right
+    for z in zones {
+        let at = match side {
+            .Left => z.x,
+            .Right => z.x + z.w,
+            .Top => z.y,
+            .Bottom => z.y + z.h,
+        }
+        let parts: Vec<Edge> = [if tall { Edge { at, from: z.y, to: z.y + z.h } } else { Edge { at, from: z.x, to: z.x + z.w } }]
+        for o in zones {
+            let touches = match side {
+                .Left => o.x < at && o.x + o.w >= at,
+                .Right => o.x <= at && o.x + o.w > at,
+                .Top => o.y < at && o.y + o.h >= at,
+                .Bottom => o.y <= at && o.y + o.h > at,
+            }
+            if !touches { continue }
+            let lo = if tall { o.y } else { o.x }
+            let hi = if tall { o.y + o.h } else { o.x + o.w }
+            let left: Vec<Edge> = []
+            for p in parts {
+                if hi <= p.from || lo >= p.to {
+                    left.push(p)
+                    continue
+                }
+                if lo > p.from { left.push(Edge { at, from: p.from, to: lo }) }
+                if hi < p.to { left.push(Edge { at, from: hi, to: p.to }) }
+            }
+            parts = move left
+        }
+        for p in parts { out.push(p) }
+    }
+    move out
+}

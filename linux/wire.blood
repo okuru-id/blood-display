@@ -1,0 +1,240 @@
+/// The OpenDisplay protocol (version 3): length-prefixed frames of JSON or video on one connection.
+namespace ipad_display
+
+/// What the iPad said about itself.
+@derive(std.Eq, std.Show)
+pub struct Hello {
+    pub width: u32 = 0
+    pub height: u32 = 0
+    pub scale: f64 = 2.0
+    pub device: str = ""
+    pub pv: u64 = 1
+    pub max_fps: u32 = 60
+    /// The largest H.264 picture it decodes; 0 = not said.
+    pub max_w: u32 = 0
+    pub max_h: u32 = 0
+    /// Pixels per second it decodes; 0 = not said.
+    pub max_rate: u64 = 0
+    pub hevc: bool = false
+    /// UDP port that takes cursor positions; 0 = none.
+    pub cursor_port: u16 = 0
+}
+
+@derive(std.Eq, std.Show)
+pub enum FromPad {
+    Hello(Hello),
+    /// The number to echo, as it was written.
+    Ping(str),
+    Touch { phase: str, x: f64, y: f64 },
+    Scroll { dx: f64, dy: f64 },
+    KeyFrame,
+    Stats(str),
+    Gone(str),
+    /// Cursor datagrams arrive.
+    CursorAck,
+    Other(str),
+}
+
+/// Appends one frame holding `text`.
+pub fn put_json(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+}
+
+/// The payload of the first whole frame in `inb`, removed from it.
+pub fn take_frame(mut inb: std.bytes.Bytes) -> Option<Vec<u8>> fails { Trouble } {
+    if inb.len() < 4 { return .None }
+    let n = read_u32_be(inb.view_of(), 0).to_u64()
+    if n == 0 || n >= 1_048_576 { fail Trouble.new("the iPad sent a frame of $n bytes") }
+    if inb.len() < 4 + n { return .None }
+    let v = inb.view_range(4, 4 + n).to_vec()
+    inb.consume(4 + n)
+    .Some(move v)
+}
+
+priv fn number(c: std.json.Cursor, key: str, fallback: f64) -> f64 { c.f64_or(key, fallback) ?? fallback }
+
+/// Reads one message. Anything unknown or malformed is `Other`, as the protocol asks.
+pub fn parse_message(d: [u8]) -> FromPad {
+    let c = std.json.Cursor.new(d)
+    let kind = c.str_or("type", "") ?? ""
+    match kind {
+        "hello" => .Hello(parse_hello(c)),
+        "ping" => .Ping(raw_field(c, "t") ?? "0"),
+        "touch" => .Touch { phase: c.str_or("phase", "") ?? "", x: number(c, "x", 0.0), y: number(c, "y", 0.0) },
+        "pencil" => .Touch { phase: pencil_phase(c.str_or("phase", "") ?? ""), x: number(c, "x", 0.0), y: number(c, "y", 0.0) },
+        "scroll" => .Scroll { dx: number(c, "dx", 0.0), dy: number(c, "dy", 0.0) },
+        "kf" => .KeyFrame,
+        "stats" => .Stats(std.text.from_utf8_lossy(d)),
+        "cursorAck" => .CursorAck,
+        "sleeping" | "closing" => .Gone(move kind),
+        _ => .Other(move kind),
+    }
+}
+
+/// A pencil presses and drags like a finger; hovering only moves the pointer.
+priv fn pencil_phase(p: str) -> str {
+    match p { "down" => "began", "up" => "ended", _ => "moved" }
+}
+
+pub fn raw_field(c: std.json.Cursor, key: str) -> Option<str> {
+    let r = try { std.text.from_utf8_lossy(c.field(key)?.raw()?) } catch { std.json.Bad { .. } => { return .None } }
+    .Some(move r)
+}
+
+priv fn parse_hello(c: std.json.Cursor) -> Hello {
+    let h = Hello {}
+    h.width = number(c, "pixelsWide", 0.0).to_u32()
+    h.height = number(c, "pixelsHigh", 0.0).to_u32()
+    h.scale = number(c, "scale", 2.0)
+    h.device = c.str_or("device", "") ?? ""
+    h.pv = number(c, "pv", 1.0).to_u64()
+    h.max_fps = number(c, "displayMaxFrameRate", 60.0).to_u32()
+    let port = number(c, "cursorPort", 0.0)
+    if port >= 1.0 && port <= 65535.0 { h.cursor_port = port.to_u16() }
+    h.max_w = number(c, "maxEncodeWide", 0.0).to_u32()
+    h.max_h = number(c, "maxEncodeHigh", 0.0).to_u32()
+    if (c.opt_field("panel") ?? .None) is .Some(p) {
+        let w = number(p, "pixelsWide", 0.0).to_u32()
+        let t = number(p, "pixelsHigh", 0.0).to_u32()
+        let s = number(p, "scale", 0.0)
+        if w >= 2 && t >= 2 && s > 0.0 {
+            h.width = w
+            h.height = t
+            h.scale = s
+        }
+    }
+    if (c.opt_field("videoCaps") ?? .None) is .Some(caps) {
+        let list = caps
+        while (list.next_elem() ?? .None) is .Some(e) {
+            let codec = e.str_or("codec", "") ?? ""
+            if codec == "hevc" { h.hevc = true }
+            if codec == "h264" {
+                h.max_w = tighter(h.max_w, number(e, "maxWidth", 0.0).to_u32())
+                h.max_h = tighter(h.max_h, number(e, "maxHeight", 0.0).to_u32())
+                h.max_rate = number(e, "maxPixelsPerSecond", 0.0).to_u64()
+                let f = number(e, "maxFrameRate", 0.0).to_u32()
+                h.max_fps = tighter(h.max_fps, f)
+            }
+        }
+    }
+    move h
+}
+
+/// The smaller limit, where 0 means none.
+priv fn tighter(a: u32, b: u32) -> u32 {
+    if a == 0 { b } else if b == 0 { a } else { std.num.min(a, b) }
+}
+
+/// The picture to stream: the panel's own size times `factor`, inside every limit, even on both sides.
+pub fn stream_size(h: Hello, factor: f64, fps: u32) -> (u32, u32) {
+    let w = h.width.to_f64()
+    let t = h.height.to_f64()
+    let k = factor
+    let limit_w = if h.max_w == 0 { 4096.0 } else { std.num.min(h.max_w, 4096).to_f64() }
+    let limit_h = if h.max_h == 0 { 4096.0 } else { std.num.min(h.max_h, 4096).to_f64() }
+    if w * k > limit_w { k = limit_w / w }
+    if t * k > limit_h { k = limit_h / t }
+    if h.max_rate > 0 {
+        let px = w * k * t * k * fps.to_f64()
+        if px > h.max_rate.to_f64() { k = k * (h.max_rate.to_f64() / px).sqrt() }
+    }
+    let ew = (w * k / 2.0).to_u32() * 2
+    let eh = (t * k / 2.0).to_u32() * 2
+    (std.num.max(ew, 64), std.num.max(eh, 64))
+}
+
+pub fn fixed(v: f64, decimals: u64) -> str { std.text.fmt_f64_fixed(v, decimals) }
+
+/// Milliseconds since 1970.
+pub fn wall_ms() -> f64 needs { std.sys.Clock } { std.time.wall_ns().to_f64() / 1_000_000.0 }
+
+/// `seq` numbers the message, so the iPad can drop one that a newer overtook; 0 = no number.
+pub fn cursor_message(c: CursorInfo, w: u32, h: u32, seq: u64) -> str {
+    let s = if seq > 0 { ",\"s\":$seq" } else { "" }
+    if c.visible == 0 { return "{\"type\":\"cursor\",\"v\":0$s}" }
+    let x = clamp01(c.x.to_f64() / w.to_f64())
+    let y = clamp01(c.y.to_f64() / h.to_f64())
+    "{\"type\":\"cursor\",\"x\":${fixed(x, 5)},\"y\":${fixed(y, 5)},\"v\":1$s}"
+}
+
+/// The protocol's limit on a sprite before base64.
+const PNG_MAX: u64 = 24000
+
+/// The pointer's picture as a message; `.None` when it has none.
+pub fn sprite_message(c: CursorInfo, move px: Vec<u8>, w: u32, h: u32) -> Option<str> {
+    if c.w == 0 || c.h == 0 { return .None }
+    let sw = c.w.to_u64()
+    let sh = c.h.to_u64()
+    unpremultiply(mut px)
+    let png = png_rgba(px, sw, sh)
+    while png.len() > PNG_MAX && sw > 1 && sh > 1 {
+        px = halve(px, sw, sh)
+        sw = sw / 2
+        sh = sh / 2
+        png = png_rgba(px, sw, sh)
+    }
+    let nw = fixed(c.w.to_f64() / w.to_f64(), 6)
+    let nh = fixed(c.h.to_f64() / h.to_f64(), 6)
+    let ax = fixed(c.hot_x.to_f64() / c.w.to_f64(), 5)
+    let ay = fixed(c.hot_y.to_f64() / c.h.to_f64(), 5)
+    let b64 = std.enc.base64_str(png, .Standard)
+    .Some("{\"type\":\"cursorImg\",\"nw\":$nw,\"nh\":$nh,\"ax\":$ax,\"ay\":$ay,\"png\":\"$b64\"}")
+}
+
+/// GNOME multiplies colours by alpha; PNG wants them plain.
+pub fn unpremultiply(mut px: Vec<u8>) {
+    let i: u64 = 0
+    while i + 3 < px.len() {
+        let a = px[i + 3].to_u32()
+        if a > 0 && a < 255 {
+            for k in 0..3u64 {
+                px[i + k] = std.num.min((px[i + k].to_u32() * 255 + a / 2) / a, 255).to_u8()
+            }
+        }
+        i += 4
+    }
+}
+
+/// Averages 2x2 blocks.
+pub fn halve(px: Vec<u8>, w: u64, h: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(w / 2 * (h / 2) * 4)
+    for y in 0..h / 2 {
+        for x in 0..w / 2 {
+            for k in 0..4u64 {
+                let a = (y * 2 * w + x * 2) * 4 + k
+                let b = a + w * 4
+                let sum = px[a].to_u32() + px[a + 4].to_u32() + px[b].to_u32() + px[b + 4].to_u32()
+                out.push((sum / 4).to_u8())
+            }
+        }
+    }
+    move out
+}
+
+priv fn png_chunk(mut out: Vec<u8>, kind: str, data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    let at = out.len()
+    out.push_bytes(std.bytes.of_str(kind))
+    out.push_bytes(data)
+    let crc = std.hash.crc32(out.view_of()[at..out.len()])
+    out.push_u32_be(crc)
+}
+
+/// An 8-bit RGBA PNG.
+pub fn png_rgba(px: Vec<u8>, w: u64, h: u64) -> Vec<u8> {
+    let rows = Vec.with_capacity<u8>((w * 4 + 1) * h)
+    for y in 0..h {
+        rows.push(0)
+        rows.push_bytes(px.view_of()[y * w * 4..(y + 1) * w * 4])
+    }
+    let out: Vec<u8> = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    let head: Vec<u8> = []
+    head.push_u32_be(w.to_u32())
+    head.push_u32_be(h.to_u32())
+    head.push_bytes([8, 6, 0, 0, 0])
+    png_chunk(mut out, "IHDR", head)
+    png_chunk(mut out, "IDAT", std.compress.deflate.deflate_zlib_level(rows, 9))
+    png_chunk(mut out, "IEND", [])
+    move out
+}

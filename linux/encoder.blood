@@ -1,0 +1,213 @@
+/// H.264 or HEVC through the system's FFmpeg: NVENC on the NVIDIA card, x264 when there is none.
+namespace ipad_display
+
+/// FFmpeg's own functions, called directly. Handles are addresses FFmpeg handed out.
+pub extern service Av {
+    fn avcodec_version() -> u32 = "avcodec_version"
+    fn find_encoder(@ptr name: [u8]) -> u64 = "avcodec_find_encoder_by_name"
+    fn alloc_context(codec: u64) -> u64 = "avcodec_alloc_context3"
+    fn open(ctx: u64, codec: u64, options: u64) -> i32 = "avcodec_open2"
+    fn send_frame(ctx: u64, frame: u64) -> i32 = "avcodec_send_frame"
+    fn receive_packet(ctx: u64, pkt: u64) -> i32 = "avcodec_receive_packet"
+    fn packet_alloc() -> u64 = "av_packet_alloc"
+    fn packet_unref(pkt: u64) = "av_packet_unref"
+    fn frame_alloc() -> u64 = "av_frame_alloc"
+    fn opt_set(obj: u64, @ptr name: [u8], @ptr value: [u8], flags: i32) -> i32 = "av_opt_set"
+    fn log_level(level: i32) = "av_log_set_level"
+    fn strerror(code: i32, mut out: [u8]) -> i32 = "av_strerror"
+    fn sws_alloc() -> u64 = "sws_alloc_context"
+    fn sws_init(sws: u64, from: u64, to: u64) -> i32 = "sws_init_context"
+    fn sws_scale(sws: u64, dst: u64, src: u64) -> i32 = "sws_scale_frame"
+}
+
+/// The struct fields only C can reach (c/av.c).
+pub extern service AvField {
+    fn close(ctx: u64, pkt: u64, yuv: u64, rgb: u64, sws: u64) = "od_av_close"
+    fn setup(ctx: u64, w: u32, h: u32, format: u32, fps: u32, bitrate: i64, vbv: i32) = "od_av_setup"
+    fn rate(ctx: u64, bitrate: i64, vbv: i32) = "od_av_rate"
+    fn options_of(ctx: u64) -> u64 = "od_av_priv"
+    fn frame_buffer(frame: u64, w: u32, h: u32, format: u32) -> i32 = "od_av_frame_alloc"
+    fn frame_wrap(frame: u64, data: u64, stride: u32, w: u32, h: u32, format: u32) -> i32 = "od_av_frame_wrap"
+    fn frame_writable(frame: u64) -> i32 = "od_av_frame_writable"
+    fn frame_stamp(frame: u64, pts: i64, key: i32) = "od_av_frame_stamp"
+    fn packet_size(pkt: u64) -> i64 = "od_av_packet_size"
+    fn packet_key(pkt: u64) -> i32 = "od_av_packet_key"
+    fn packet_copy(pkt: u64, mut out: [u8]) -> i64 = "od_av_packet_copy"
+    fn sws_setup(sws: u64, w: u32, h: u32, from: u32, to: u32, threads: i32) = "od_av_sws_setup"
+    fn sws_bt709(sws: u64) -> i32 = "od_av_sws_bt709"
+}
+
+/// Pictures for the self test (c/av.c).
+pub extern service AvTest {
+    fn picture(w: u32, h: u32) -> u64 = "od_av_test_picture"
+    fn shift(p: u64, w: u32, h: u32, by: u32) = "od_av_test_shift"
+    fn release(p: u64) = "od_av_test_release"
+}
+
+/// A NUL-terminated copy for a C `const char *`.
+pub fn cstr(s: str) -> Vec<u8> {
+    let v = std.bytes.of_str(s)
+    v.push(0)
+    v
+}
+
+pub fn av_message(code: i32) -> str needs { Av } {
+    let buf = Vec.filled<u8>(256, 0)
+    let _ = Av.strerror(code, mut buf)
+    let n = std.bytes.find_byte(buf, 0, buf.len(), 0)
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+const NV12: u32 = 10
+const I420: u32 = 11
+
+pub struct EncoderOptions {
+    pub width: u32
+    pub height: u32
+    pub fps: u32
+    pub bitrate: u64
+    pub hevc: bool = false
+    /// Hand NVENC the RGB pixels as they are and let the card convert them.
+    pub gpu_convert: bool = false
+    pub threads: i32 = 4
+    /// The largest single picture, in pictures' worth of the bit rate.
+    pub burst: f64 = 3.0
+}
+
+/// How many bits one picture may take.
+priv fn burst_bits(bitrate: u64, fps: u32, burst: f64) -> i32 {
+    (bitrate.to_f64() / fps.to_f64() * burst).to_i32()
+}
+
+/// An open encoder and the memory it works in.
+pub struct Encoder {
+    pub name: str
+    ctx: u64
+    pkt: u64
+    /// The frame the encoder reads.
+    yuv: u64
+    /// Borrows the captured pixels during one call.
+    rgb: u64
+    sws: u64
+    /// RGB format the converter was set up for; 0 before the first picture.
+    from: u32
+    opts: EncoderOptions
+    /// The packet as the encoder wrote it.
+    raw: Vec<u8>
+}
+
+/// What encoding one picture cost, in nanoseconds.
+@derive(Copy)
+pub struct EncodeCost { pub encode: u64, pub key: bool }
+
+/// Opens the encoder FFmpeg calls `name`, or says why it cannot.
+pub fn Encoder.open(name: str, move opts: EncoderOptions) -> Encoder needs { Av, AvField } fails { Trouble } {
+    Av.log_level(16)
+    let codec = Av.find_encoder(cstr(name))
+    if codec == 0 { fail Trouble.new("this FFmpeg has no $name encoder") }
+    let ctx = Av.alloc_context(codec)
+    if ctx == 0 { fail Trouble.new("FFmpeg could not set up $name") }
+    let nvenc = name.ends_with("_nvenc")
+    let format: u32 = if nvenc && opts.gpu_convert { 1 } else if nvenc { NV12 } else { I420 }
+    AvField.setup(ctx, opts.width, opts.height, format, opts.fps, opts.bitrate.to_i64(), burst_bits(opts.bitrate, opts.fps, opts.burst))
+    let priv_opts = AvField.options_of(ctx)
+    let set: Vec<(str, str)> = if nvenc {
+        [
+            ("preset", "p2"), ("tune", "ull"), ("rc", "vbr"), ("cq", "0"), ("zerolatency", "1"),
+            ("delay", "0"), ("forced-idr", "1"), ("surfaces", "2"),
+        ]
+    } else {
+        [
+            ("preset", "superfast"), ("tune", "zerolatency"), ("crf", "21"), ("forced-idr", "1"),
+            ("x264-params", "keyint=infinite:scenecut=0:repeat-headers=1"),
+        ]
+    }
+    for pair in set {
+        let r = Av.opt_set(priv_opts, cstr(pair.0), cstr(pair.1), 0)
+        if r < 0 { fail Trouble.new("$name refused ${pair.0}=${pair.1}: ${av_message(r)}") }
+    }
+    let r = Av.open(ctx, codec, 0)
+    if r < 0 { fail Trouble.new("$name did not open at ${opts.width}x${opts.height}: ${av_message(r)}") }
+    let yuv = Av.frame_alloc()
+    if format != 1 {
+        let made = AvField.frame_buffer(yuv, opts.width, opts.height, format)
+        if made < 0 { fail Trouble.new("no memory for pictures: ${av_message(made)}") }
+    }
+    Encoder { name: name.clone(), ctx, pkt: Av.packet_alloc(), yuv, rgb: Av.frame_alloc(), sws: 0, from: 0, opts: move opts, raw: [] }
+}
+
+/// Changes the highest bit rate without starting over. The next picture becomes a keyframe on NVENC.
+pub fn Encoder.set_rate(mut e: Encoder, bitrate: u64) needs { AvField } {
+    if bitrate == e.opts.bitrate { return }
+    e.opts.bitrate = bitrate
+    AvField.rate(e.ctx, bitrate.to_i64(), burst_bits(bitrate, e.opts.fps, e.opts.burst))
+}
+
+/// Whether the encoder reads the captured pixels themselves, so they must stay put until `finish`.
+pub fn Encoder.reads_capture(e: Encoder) -> bool { e.name.ends_with("_nvenc") && e.opts.gpu_convert }
+
+/// Takes one picture in: converts its colours into the encoder's own memory. Returns nanoseconds.
+pub fn Encoder.prepare(mut e: Encoder, f: FrameInfo) -> u64 needs { Av, AvField } fails { Trouble } {
+    let t0 = std.perf.now_ns()
+    let w = e.opts.width
+    let h = e.opts.height
+    check_av(AvField.frame_wrap(e.rgb, f.data, f.stride, w, h, f.format), "wrapping a picture")?
+    if !e.reads_capture() {
+        if e.from != f.format {
+            e.sws = Av.sws_alloc()
+            let to: u32 = if e.name.ends_with("_nvenc") { NV12 } else { I420 }
+            AvField.sws_setup(e.sws, w, h, f.format, to, e.opts.threads)
+            check_av(Av.sws_init(e.sws, 0, 0), "setting up the colour conversion")?
+            check_av(AvField.sws_bt709(e.sws), "choosing the colour matrix")?
+            e.from = f.format
+        }
+        check_av(AvField.frame_writable(e.yuv), "preparing a picture")?
+        check_av(Av.sws_scale(e.sws, e.yuv, e.rgb), "converting colours")?
+    }
+    std.perf.now_ns() - t0
+}
+
+/// Encodes the prepared picture and appends its Annex B bytes to `out`.
+pub fn Encoder.finish(mut e: Encoder, pts: u64, key: bool, mut out: std.bytes.Bytes) -> EncodeCost
+    needs { Av, AvField } fails { Trouble }
+{
+    let t0 = std.perf.now_ns()
+    let input = if e.reads_capture() { e.rgb } else { e.yuv }
+    AvField.frame_stamp(input, pts.to_i64(), if key { 1 } else { 0 })
+    check_av(Av.send_frame(e.ctx, input), "encoding")?
+    check_av(Av.receive_packet(e.ctx, e.pkt), "reading the encoded picture")?
+    let size = AvField.packet_size(e.pkt).to_u64()
+    if e.raw.len() < size { e.raw = Vec.filled<u8>(size * 3 / 2, 0) }
+    let _ = AvField.packet_copy(e.pkt, mut e.raw)
+    push_annexb4(mut out, e.raw.view_of()[0..size])
+    let is_key = AvField.packet_key(e.pkt) != 0
+    Av.packet_unref(e.pkt)
+    EncodeCost { encode: std.perf.now_ns() - t0, key: is_key }
+}
+
+/// Appends Annex B video with every start code four bytes long: the iPad splits on those only, and
+/// x264 writes three-byte ones between slices.
+pub fn push_annexb4(mut out: std.bytes.Bytes, d: [u8]) {
+    let from: u64 = 0
+    let i: u64 = 0
+    while i + 3 <= d.len() {
+        i = std.bytes.find_byte(d, i, d.len(), 1)
+        if i >= d.len() { break }
+        if i >= 2 && d[i - 1] == 0 && d[i - 2] == 0 && (i == 2 || d[i - 3] != 0) {
+            out.push_bytes(d[from..i - 2])
+            out.push_byte(0)
+            from = i - 2
+        }
+        i += 1
+    }
+    out.push_bytes(d[from..d.len()])
+}
+
+priv fn check_av(code: i32, doing: str) needs { Av } fails { Trouble } {
+    if code < 0 { fail Trouble.new("$doing: ${av_message(code)}") }
+}
+
+pub fn Encoder.close(mut e: Encoder) needs { AvField } {
+    AvField.close(e.ctx, e.pkt, e.yuv, e.rgb, e.sws)
+    e.ctx = 0
+}

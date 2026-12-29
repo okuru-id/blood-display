@@ -1,0 +1,288 @@
+/// The screen edge: GNOME's own input capture (org.gnome.Mutter.InputCapture, GNOME 50).
+///
+/// GNOME holds the pointer at a barrier along the edge and hands pointer and keyboard over through
+/// libei. It takes them back by itself when this program ends in any way, and on Super+Shift+Esc,
+/// which GNOME handles even when this program hangs.
+namespace ipad_control
+
+const IC: str = "org.gnome.Mutter.InputCapture"
+const IC_PATH: str = "/org/gnome/Mutter/InputCapture"
+const IC_SESSION: str = "org.gnome.Mutter.InputCapture.Session"
+const SAVER: str = "org.gnome.ScreenSaver"
+
+/// libei, called directly. Pointers travel as plain numbers and are never looked into.
+pub extern service Ei {
+    fn new_receiver(user: u64) -> u64 = "ei_new_receiver"
+    fn configure_name(ei: u64, @ptr name: [u8]) = "ei_configure_name"
+    fn setup_fd(ei: u64, fd: i32) -> i32 = "ei_setup_backend_fd"
+    fn get_fd(ei: u64) -> i32 = "ei_get_fd"
+    fn dispatch(ei: u64) = "ei_dispatch"
+    fn get_event(ei: u64) -> u64 = "ei_get_event"
+    fn unref(ei: u64) -> u64 = "ei_unref"
+    fn event_unref(e: u64) -> u64 = "ei_event_unref"
+    fn event_type(e: u64) -> i32 = "ei_event_get_type"
+    fn event_seat(e: u64) -> u64 = "ei_event_get_seat"
+    fn bind(seat: u64) = "ic_bind"
+    fn sequence(e: u64) -> u32 = "ei_event_emulating_get_sequence"
+    fn dx(e: u64) -> f64 = "ei_event_pointer_get_dx"
+    fn dy(e: u64) -> f64 = "ei_event_pointer_get_dy"
+    fn button(e: u64) -> u32 = "ei_event_button_get_button"
+    fn button_down(e: u64) -> bool = "ei_event_button_get_is_press"
+    fn scroll_dx(e: u64) -> f64 = "ei_event_scroll_get_dx"
+    fn scroll_dy(e: u64) -> f64 = "ei_event_scroll_get_dy"
+    fn wheel_dx(e: u64) -> i32 = "ei_event_scroll_get_discrete_dx"
+    fn wheel_dy(e: u64) -> i32 = "ei_event_scroll_get_discrete_dy"
+    fn key(e: u64) -> u32 = "ei_event_keyboard_get_key"
+    fn key_down(e: u64) -> bool = "ei_event_keyboard_get_key_is_press"
+}
+
+/// What the hand did, or what GNOME did with the capture.
+@derive(Copy)
+pub enum Act {
+    /// The pointer ran into the edge there; input now comes here.
+    Hit { x: f64, y: f64 },
+    /// GNOME took the input back without being asked.
+    Ended,
+    Motion(f64, f64),
+    Button { code: u32, down: bool },
+    /// Touchpad scrolling, in pixels; positive is down and right.
+    Scroll(f64, f64),
+    /// Wheel scrolling, in 1/120 of a notch.
+    Wheel(i32, i32),
+    Key { code: u32, down: bool },
+    /// The screens changed.
+    Screens,
+    Locked(bool),
+    /// GNOME closed the session.
+    Gone,
+}
+
+pub struct Capture {
+    pub bus: Bus
+    side: Side
+    session: str
+    ei: u64
+    pub ei_fd: i32
+    pub edges: Vec<Edge>
+    /// The edge's barriers are in place.
+    pub armed: bool
+    /// Input comes here, by GNOME's account (`hit`) and by libei's (`flowing`).
+    hit: bool
+    flowing: bool
+    /// Input that came before GNOME said where the pointer was.
+    early: Vec<Act>
+}
+
+pub fn Capture.open(address: str, side: Side) -> Capture needs { Posix, Ei } fails { Trouble } {
+    let bus = Bus.open(address, "session bus")?
+    let c = Capture {
+        bus: move bus, side, session: "", ei: 0, ei_fd: -1, edges: [], armed: false, hit: false, flowing: false, early: [],
+    }
+    c.bus.watch("type='signal',interface='$SAVER',member='ActiveChanged'")?
+    c.start()?
+    move c
+}
+
+/// What GNOME lets this program capture; 0 when it cannot.
+pub fn capture_support(mut bus: Bus) -> u32 needs { Posix } {
+    let v = bus.property(IC, IC_PATH, IC, "SupportedCapabilities") catch { Trouble { .. } => { return 0 } }
+    v.1.u32() ?? 0
+}
+
+/// A fresh session with GNOME, connected to libei, its barriers not yet in place.
+pub fn Capture.start(mut c: Capture) needs { Posix, Ei } fails { Trouble } {
+    let w = Wr.new()
+    w.u32(3)
+    let r = c.bus.call(IC, IC_PATH, IC, "CreateSession", "u", w) catch {
+        e => { fail Trouble.new("GNOME offers no input capture here (needs GNOME 50 on Wayland): ${e.what}") }
+    }
+    c.session = r.string()?
+    c.bus.watch("type='signal',interface='$IC_SESSION',path='${c.session}'")?
+    let m = c.bus.ask(IC, c.session, IC_SESSION, "ConnectToEIS", "", Wr.new())?
+    if m.fd < 0 { fail Trouble.new("GNOME gave no input connection") }
+    c.ei = Ei.new_receiver(0)
+    Ei.configure_name(c.ei, std.bytes.of_str("ipad-control\0"))
+    if Ei.setup_fd(c.ei, m.fd) != 0 { fail Trouble.new("libei cannot use GNOME's input connection") }
+    c.ei_fd = Ei.get_fd(c.ei)
+}
+
+/// Ends the session. GNOME takes input back at once if it was captured.
+pub fn Capture.stop(mut c: Capture) needs { Posix, Ei } {
+    if !c.session.is_empty() {
+        let path = c.session.clone()
+        c.session = ""
+        let _ = c.bus.call(IC, path, IC_SESSION, "Close", "", Wr.new()) catch { Trouble { .. } => Rd.new([]) }
+    }
+    if c.ei != 0 { let _ = Ei.unref(c.ei) }
+    c.ei = 0
+    c.ei_fd = -1
+    c.armed = false
+    c.hit = false
+    c.flowing = false
+    c.early.clear()
+}
+
+/// Puts barriers along the outer edge, for the screens as they are now.
+pub fn Capture.arm(mut c: Capture) needs { Posix } fails { Trouble } {
+    if c.armed { return }
+    let _ = c.bus.call(IC, c.session, IC_SESSION, "ClearBarriers", "", Wr.new())?
+    let r = c.bus.call(IC, c.session, IC_SESSION, "GetZones", "", Wr.new())?
+    let serial = r.u32()?
+    let zones: Vec<Zone> = []
+    let end = r.array(8)?
+    while r.at < end {
+        r.align(8)
+        let w = r.u32()?.to_i32()
+        let h = r.u32()?.to_i32()
+        zones.push(Zone { w, h, x: r.i32()?, y: r.i32()? })
+    }
+    c.edges = []
+    let why = "there is no outer edge on that side"
+    for e in outer_edges(zones, c.side) {
+        let w = Wr.new()
+        w.u32(serial)
+        w.align(8)
+        let tall = c.side is .Left | .Right
+        w.i32(if tall { e.at } else { e.from })
+        w.i32(if tall { e.from } else { e.at })
+        w.i32(if tall { e.at } else { e.to })
+        w.i32(if tall { e.to } else { e.at })
+        let done = try c.bus.call(IC, c.session, IC_SESSION, "AddBarrier", "u(iiii)", w)
+        match move done {
+            .Ok(_) => c.edges.push(e),
+            .Err(t) => why = t.what.clone(),
+        }
+    }
+    if c.edges.len() == 0 { fail Trouble.new("GNOME takes no barrier at the ${side_name(c.side)} edge: $why") }
+    let _ = c.bus.call(IC, c.session, IC_SESSION, "Enable", "", Wr.new())?
+    c.armed = true
+}
+
+pub fn side_name(s: Side) -> str {
+    match s {
+        .Left => "left",
+        .Right => "right",
+        .Top => "top",
+        .Bottom => "bottom",
+    }
+}
+
+/// Takes the barriers away: the edge is an ordinary edge again.
+pub fn Capture.disarm(mut c: Capture) needs { Posix } {
+    if !c.armed { return }
+    c.armed = false
+    let _ = c.bus.call(IC, c.session, IC_SESSION, "Disable", "", Wr.new()) catch { Trouble { .. } => Rd.new([]) }
+    c.hit = false
+    c.early.clear()
+}
+
+/// Gives input back to the laptop, with the pointer at (x, y).
+pub fn Capture.release(mut c: Capture, x: f64, y: f64) needs { Posix } {
+    if !c.hit { return }
+    c.hit = false
+    c.early.clear()
+    let w = Wr.new()
+    let m = w.begin_array(8)
+    w.entry("cursor_position", "(dd)")
+    w.f64(x)
+    w.f64(y)
+    w.end_array(m)
+    let _ = c.bus.call(IC, c.session, IC_SESSION, "Release", "a{sv}", w) catch { Trouble { .. } => Rd.new([]) }
+}
+
+/// The edge (x, y) lies on, and how far along it, 0 to 1. The nearest one if it is on none.
+pub fn Capture.place(c: Capture, x: f64, y: f64) -> (Edge, f64) {
+    let tall = c.side is .Left | .Right
+    let along = if tall { y } else { x }
+    let best = c.edges[0]
+    let far = 1.0e9
+    for e in c.edges {
+        let across = (if tall { x } else { y }) - e.at.to_f64()
+        let past = std.num.max(std.num.max(e.from.to_f64() - along, along - e.to.to_f64()), 0.0)
+        let d = past + (if across < 0.0 { 0.0 - across } else { across })
+        if d < far { far = d; best = e }
+    }
+    let len = (best.to - best.from).to_f64()
+    (best, std.num.clamp((along - best.from.to_f64()) / len, 0.0, 1.0))
+}
+
+/// The point just inside the screen, `share` of the way along an edge.
+pub fn Capture.inside(c: Capture, e: Edge, share: f64) -> (f64, f64) {
+    let along = std.num.clamp(e.from.to_f64() + share * (e.to - e.from).to_f64(), e.from.to_f64() + 1.0, e.to.to_f64() - 2.0)
+    let at = e.at.to_f64()
+    match c.side {
+        .Left => (at + 4.0, along),
+        .Right => (at - 5.0, along),
+        .Top => (along, at + 4.0),
+        .Bottom => (along, at - 5.0),
+    }
+}
+
+/// Everything that happened since the last call, in order.
+pub fn Capture.acts(mut c: Capture) -> Vec<Act> needs { Posix, Ei } fails { Trouble } {
+    let out: Vec<Act> = []
+    while c.bus.take()? is .Some(msg) { if msg.kind == SIGNAL { c.bus.held.push(msg.clone()) } }
+    let news = std.mem.take(mut c.bus.held)
+    for msg in news {
+        if msg.kind != SIGNAL { continue }
+        let r = msg.body.clone()
+        if msg.iface == SAVER {
+            out.push(.Locked(r.u32()? != 0))
+            continue
+        }
+        if msg.path != c.session { continue }
+        match msg.member {
+            "Activated" => {
+                r.skip("uu")?
+                r.align(8)
+                c.hit = true
+                out.push(.Hit { x: r.f64()?, y: r.f64()? })
+            }
+            // Also the echo of our own release, which has cleared `hit`.
+            "Deactivated" => if !c.hit { c.early.clear() } else {
+                c.hit = false
+                // GNOME drops the barriers when it takes input back by itself.
+                c.armed = false
+                out.push(.Ended)
+            },
+            "ZonesChanged" => {
+                c.hit = false
+                c.armed = false
+                out.push(.Screens)
+            }
+            "Closed" => out.push(.Gone),
+            _ => {}
+        }
+    }
+    if c.ei == 0 { return move out }
+    Ei.dispatch(c.ei)
+    let fresh: Vec<Act> = []
+    while true {
+        let e = Ei.get_event(c.ei)
+        if e == 0 { break }
+        match Ei.event_type(e) {
+            2 => out.push(.Gone),
+            3 => Ei.bind(Ei.event_seat(e)),
+            200 => c.flowing = true,
+            201 => c.flowing = false,
+            300 => fresh.push(.Motion(Ei.dx(e), Ei.dy(e))),
+            500 => fresh.push(.Button { code: Ei.button(e), down: Ei.button_down(e) }),
+            600 => fresh.push(.Scroll(Ei.scroll_dx(e), Ei.scroll_dy(e))),
+            603 => fresh.push(.Wheel(Ei.wheel_dx(e), Ei.wheel_dy(e))),
+            700 => fresh.push(.Key { code: Ei.key(e), down: Ei.key_down(e) }),
+            _ => {}
+        }
+        let _ = Ei.event_unref(e)
+    }
+    // Two sockets, no common order: input can be here before the word that it was captured.
+    if c.hit {
+        for a in c.early { out.push(a) }
+        c.early.clear()
+        for a in fresh { out.push(a) }
+    } else if c.flowing {
+        for a in fresh { c.early.push(a) }
+    } else {
+        c.early.clear()
+    }
+    move out
+}

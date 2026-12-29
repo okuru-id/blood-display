@@ -1,0 +1,432 @@
+/// A small D-Bus client: enough of the wire format to call Mutter and BlueZ, to hear
+/// their signals, and to answer when BlueZ calls back.
+namespace ipad_control
+
+/// Builds a message body, or any value inside one.
+pub struct Wr { pub b: std.bytes.Bytes }
+
+pub fn Wr.new() -> Wr { Wr { b: std.bytes.Bytes.new() } }
+pub fn Wr.align(mut w: Wr, n: u64) { while w.b.len() % n != 0 { w.b.push_byte(0) } }
+pub fn Wr.byte(mut w: Wr, v: u8) { w.b.push_byte(v) }
+pub fn Wr.u16(mut w: Wr, v: u16) { w.align(2); w.b.push_u16_le(v) }
+pub fn Wr.u32(mut w: Wr, v: u32) { w.align(4); w.b.push_u32_le(v) }
+pub fn Wr.i32(mut w: Wr, v: i32) { w.u32(v.to_u32()) }
+pub fn Wr.boolean(mut w: Wr, v: bool) { w.u32(if v { 1 } else { 0 }) }
+pub fn Wr.f64(mut w: Wr, v: f64) { w.align(8); w.b.push_u64_le(v.to_bits()) }
+pub fn Wr.string(mut w: Wr, s: str) {
+    w.u32(s.len().to_u32())
+    w.b.push_str(s)
+    w.b.push_byte(0)
+}
+pub fn Wr.signature(mut w: Wr, s: str) {
+    w.b.push_byte(s.len().to_u8())
+    w.b.push_str(s)
+    w.b.push_byte(0)
+}
+
+/// A byte array.
+pub fn Wr.bytes(mut w: Wr, v: [u8]) {
+    w.u32(v.len().to_u32())
+    w.b.push_bytes(v)
+}
+
+/// Starts an array whose items align to `item`; give the result to `end_array`.
+pub fn Wr.begin_array(mut w: Wr, item: u64) -> (u64, u64) {
+    w.u32(0)
+    let len_at = w.b.len() - 4
+    w.align(item)
+    (len_at, w.b.len())
+}
+pub fn Wr.end_array(mut w: Wr, mark: (u64, u64)) {
+    let n = w.b.len() - mark.1
+    w.b.put_u32_le(mark.0, n.to_u32())
+}
+
+/// Starts one `{sv}` entry: the key and the variant's signature. The value follows.
+pub fn Wr.entry(mut w: Wr, key: str, sig: str) {
+    w.align(8)
+    w.string(key)
+    w.signature(sig)
+}
+
+/// Reads values out of a message body. Out-of-range reads fail instead of trapping.
+pub struct Rd { pub b: Vec<u8>, pub at: u64 }
+
+pub fn Rd.new(move b: Vec<u8>) -> Rd { Rd { b: move b, at: 0 } }
+
+priv fn Rd.need(r: Rd, n: u64) fails { Trouble } {
+    if n > r.b.len() || r.at > r.b.len() - n { fail Trouble.new("a D-Bus message ended early") }
+}
+pub fn Rd.align(mut r: Rd, n: u64) { while r.at % n != 0 { r.at += 1 } }
+pub fn Rd.byte(mut r: Rd) -> u8 fails { Trouble } {
+    r.need(1)?
+    r.at += 1
+    r.b[r.at - 1]
+}
+pub fn Rd.u16(mut r: Rd) -> u16 fails { Trouble } {
+    r.align(2)
+    r.need(2)?
+    r.at += 2
+    r.b[r.at - 2].to_u16() | (r.b[r.at - 1].to_u16() << 8)
+}
+/// A byte array.
+pub fn Rd.bytes(mut r: Rd) -> Vec<u8> fails { Trouble } {
+    let n = r.u32()?.to_u64()
+    r.need(n)?
+    r.at += n
+    r.b[r.at - n..r.at].to_vec()
+}
+pub fn Rd.u32(mut r: Rd) -> u32 fails { Trouble } {
+    r.align(4)
+    r.need(4)?
+    r.at += 4
+    read_u32_le(r.b, r.at - 4)
+}
+pub fn Rd.i32(mut r: Rd) -> i32 fails { Trouble } { r.u32()?.to_i32() }
+pub fn Rd.u64(mut r: Rd) -> u64 fails { Trouble } {
+    r.align(8)
+    r.need(8)?
+    r.at += 8
+    read_u32_le(r.b, r.at - 8).to_u64() | (read_u32_le(r.b, r.at - 4).to_u64() << 32)
+}
+pub fn Rd.f64(mut r: Rd) -> f64 fails { Trouble } { std.f64.from_bits(r.u64()?) }
+pub fn Rd.string(mut r: Rd) -> str fails { Trouble } {
+    let n = r.u32()?.to_u64()
+    r.text(n)?
+}
+pub fn Rd.signature(mut r: Rd) -> str fails { Trouble } {
+    let n = r.byte()?.to_u64()
+    r.text(n)?
+}
+priv fn Rd.text(mut r: Rd, n: u64) -> str fails { Trouble } {
+    r.need(n + 1)?
+    let s = std.text.from_utf8_lossy(r.b[r.at..r.at + n])
+    r.at += n + 1
+    s
+}
+/// The end offset of an array whose items align to `item`; the reader stands at its first item.
+pub fn Rd.array(mut r: Rd, item: u64) -> u64 fails { Trouble } {
+    let n = r.u32()?.to_u64()
+    r.align(item)
+    r.need(n)?
+    r.at + n
+}
+
+/// How a type aligns, from the first character of its signature.
+pub fn align_of(c: u8) -> u64 {
+    match c {
+        'y' | 'g' | 'v' => 1,
+        'n' | 'q' => 2,
+        'x' | 't' | 'd' | '(' | '{' => 8,
+        _ => 4,
+    }
+}
+
+/// The length of the first complete type in `sig[at..]`.
+pub fn type_len(sig: [u8], at: u64) -> u64 fails { Trouble } {
+    if at >= sig.len() { fail Trouble.new("a D-Bus signature ended early") }
+    let c = sig[at]
+    if c == 'a' { return 1 + type_len(sig, at + 1)? }
+    if c != '(' && c != '{' { return 1 }
+    let depth: u64 = 0
+    for i in at..sig.len() {
+        if sig[i] == '(' || sig[i] == '{' { depth += 1 }
+        if sig[i] == ')' || sig[i] == '}' {
+            depth -= 1
+            if depth == 0 { return i - at + 1 }
+        }
+    }
+    fail Trouble.new("a D-Bus signature has no closing bracket")
+}
+
+/// Skips every value `sig` names.
+pub fn Rd.skip(mut r: Rd, sig: [u8]) fails { Trouble } {
+    let at: u64 = 0
+    while at < sig.len() {
+        let n = type_len(sig, at)?
+        match sig[at] {
+            'y' => { let _ = r.byte()? }
+            'n' | 'q' => {
+                r.align(2)
+                r.need(2)?
+                r.at += 2
+            }
+            'x' | 't' | 'd' => { let _ = r.u64()? }
+            's' | 'o' => { let _ = r.string()? }
+            'g' => { let _ = r.signature()? }
+            'v' => {
+                let inner = r.signature()?
+                r.skip(inner)?
+            }
+            'a' => {
+                let end = r.array(align_of(sig[at + 1]))?
+                r.at = end
+            }
+            '(' | '{' => {
+                r.align(8)
+                r.skip(sig[at + 1..at + n - 1])?
+            }
+            _ => { let _ = r.u32()? }
+        }
+        at += n
+    }
+}
+
+pub const CALL: u8 = 1
+pub const REPLY: u8 = 2
+pub const ERROR: u8 = 3
+pub const SIGNAL: u8 = 4
+
+/// One message from the bus.
+pub struct BusMsg {
+    pub kind: u8
+    pub serial: u32
+    pub reply_to: u32
+    /// The caller wants no answer.
+    pub quiet: bool
+    pub sender: str
+    pub path: str
+    pub iface: str
+    pub member: str
+    pub error: str
+    pub sig: str
+    pub body: Rd
+    /// The descriptor that came with it, or -1. Whoever takes the message closes it.
+    pub fd: i32
+}
+
+/// A connection to the session or the system bus.
+pub struct Bus {
+    pub pipe: Pipe
+    pub name: str
+    serial: u32
+    /// Messages that arrived while waiting for a reply: signals, and calls to this program.
+    pub held: Vec<BusMsg>
+}
+
+/// The socket in a bus address such as `unix:path=/run/user/1000/bus,guid=..`.
+pub fn bus_socket(address: str) -> Option<str> {
+    for one in address.split(";") {
+        if !one.starts_with("unix:") { continue }
+        let rest = one[5..].clone()
+        for kv in rest.split(",") {
+            if kv.starts_with("path=") { return .Some(kv[5..].clone()) }
+            if kv.starts_with("abstract=") { return .Some("@${kv[9..]}") }
+        }
+    }
+    .None
+}
+
+/// Connects; `name` is what to call this bus when something goes wrong.
+pub fn Bus.open(address: str, name: str) -> Bus needs { Posix } fails { Trouble } {
+    let .Some(path) = bus_socket(address) else { fail Trouble.new("$name: '$address' is not an address this program can use") }
+    let pipe = open_unix(path) catch {
+        e => { fail Trouble.new("cannot reach the $name at $path: ${e.message()}") }
+    }
+    let uid = "${Posix.getuid()}"
+    pipe.out.push_byte(0)
+    pipe.out.push_str("AUTH EXTERNAL ")
+    for c in std.bytes.of_str(uid) { pipe.out.push_str(std.enc.hex_str([c])) }
+    pipe.out.push_str("\r\n")
+    let _ = pipe.flush()
+    let line = read_line(mut pipe, name)?
+    if !line.starts_with("OK") { fail Trouble.new("the $name refused this user: $line") }
+    pipe.out.push_str("NEGOTIATE_UNIX_FD\r\n")
+    let _ = pipe.flush()
+    let agreed = read_line(mut pipe, name)?
+    if !agreed.starts_with("AGREE") { fail Trouble.new("the $name cannot pass descriptors: $agreed") }
+    pipe.out.push_str("BEGIN\r\n")
+    let _ = pipe.flush()
+    let bus = Bus { pipe: move pipe, name: name.clone(), serial: 0, held: [] }
+    let _ = bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello", "", Wr.new())?
+    move bus
+}
+
+priv fn read_line(mut p: Pipe, name: str) -> str needs { Posix } fails { Trouble } {
+    let want: u64 = 1
+    while true {
+        if !p.fill_until(want, 5000) { fail Trouble.new("the $name did not answer") }
+        let n = std.bytes.find_byte(p.inb, 0, p.inb.len(), '\n')
+        if n < p.inb.len() {
+            let s = std.text.from_utf8_lossy(p.inb.view_range(0, n))
+            p.inb.consume(n + 1)
+            return s.trim()
+        }
+        want = p.inb.len() + 1
+    }
+    fail Trouble.new("the $name did not answer")
+}
+
+/// The parts of a message's header. Empty and zero parts are left out.
+struct Head {
+    kind: u8, quiet: bool = false, reply_to: u32 = 0, fds: u32 = 0
+    path: str = "", iface: str = "", member: str = "", error: str = "", dest: str = "", sig: str = ""
+}
+
+priv fn Bus.pack(mut bus: Bus, h: Head, body: Wr) -> std.bytes.Bytes {
+    bus.serial += 1
+    let w = Wr.new()
+    w.byte('l')
+    w.byte(h.kind)
+    w.byte(if h.quiet { 1 } else { 0 })
+    w.byte(1)
+    w.u32(body.b.len().to_u32())
+    w.u32(bus.serial)
+    let mark = w.begin_array(8)
+    header_field(mut w, 1, "o", h.path)
+    header_field(mut w, 2, "s", h.iface)
+    header_field(mut w, 3, "s", h.member)
+    header_field(mut w, 4, "s", h.error)
+    header_field(mut w, 6, "s", h.dest)
+    if h.reply_to > 0 {
+        w.align(8)
+        w.byte(5)
+        w.signature("u")
+        w.u32(h.reply_to)
+    }
+    if h.sig.len() > 0 {
+        w.align(8)
+        w.byte(8)
+        w.signature("g")
+        w.signature(h.sig)
+    }
+    if h.fds > 0 {
+        w.align(8)
+        w.byte(9)
+        w.signature("u")
+        w.u32(h.fds)
+    }
+    w.end_array(mark)
+    w.align(8)
+    w.b.push_bytes(body.b.view_of())
+    move w.b
+}
+
+priv fn header_field(mut w: Wr, code: u8, sig: str, value: str) {
+    if value.is_empty() { return }
+    w.align(8)
+    w.byte(code)
+    w.signature(sig)
+    w.string(value)
+}
+
+/// Sends a call. `reply` false asks the peer not to answer. Returns the call's number.
+pub fn Bus.send(mut bus: Bus, dest: str, path: str, iface: str, member: str, sig: str, body: Wr, reply: bool) -> u32 needs { Posix } {
+    let m = bus.pack(Head { kind: CALL, quiet: !reply, path: path.clone(), iface: iface.clone(), member: member.clone(), dest: dest.clone(), sig: sig.clone() }, body)
+    bus.pipe.out.push_bytes(m.view_of())
+    let _ = bus.pipe.flush()
+    bus.serial
+}
+
+/// Answers a call.
+pub fn Bus.reply(mut bus: Bus, to: BusMsg, sig: str, body: Wr) needs { Posix } {
+    if to.quiet { return }
+    let m = bus.pack(Head { kind: REPLY, reply_to: to.serial, dest: to.sender.clone(), sig: sig.clone() }, body)
+    bus.pipe.out.push_bytes(m.view_of())
+    let _ = bus.pipe.flush()
+}
+
+/// Answers a call with a descriptor, which `body` names as handle 0.
+pub fn Bus.reply_fd(mut bus: Bus, to: BusMsg, sig: str, body: Wr, fd: i32) -> bool needs { Posix } {
+    let m = bus.pack(Head { kind: REPLY, reply_to: to.serial, dest: to.sender.clone(), sig: sig.clone(), fds: 1 }, body)
+    let _ = bus.pipe.flush()
+    let n = Posix.send_fd(bus.pipe.fd, m.view_of(), fd) ?? -1
+    n == m.len().to_i64()
+}
+
+pub fn Bus.refuse(mut bus: Bus, to: BusMsg, name: str, text: str) needs { Posix } {
+    if to.quiet { return }
+    let w = Wr.new()
+    w.string(text)
+    let m = bus.pack(Head { kind: ERROR, reply_to: to.serial, dest: to.sender.clone(), error: name.clone(), sig: "s" }, w)
+    bus.pipe.out.push_bytes(m.view_of())
+    let _ = bus.pipe.flush()
+}
+
+/// The next whole message already in the buffer.
+pub fn Bus.take(mut bus: Bus) -> Option<BusMsg> fails { Trouble } {
+    let have = bus.pipe.inb.len()
+    if have < 16 { return .None }
+    let head: [u8] = bus.pipe.inb.view_of()
+    if head[0] != 'l' { fail Trouble.new("the ${bus.name} speaks big-endian D-Bus, which this program does not") }
+    let body_len = read_u32_le(head, 4).to_u64()
+    let fields_len = read_u32_le(head, 12).to_u64()
+    let body_at = (16 + fields_len + 7) / 8 * 8
+    if have < body_at + body_len { return .None }
+    let r = Rd.new(head[0..body_at].to_vec())
+    let body = Rd.new(head[body_at..body_at + body_len].to_vec())
+    let msg = BusMsg {
+        kind: head[1], serial: read_u32_le(head, 8), reply_to: 0, quiet: head[2] & 1 == 1,
+        sender: "", path: "", iface: "", member: "", error: "", sig: "", body: move body, fd: -1,
+    }
+    r.at = 16
+    let end = 16 + fields_len
+    let fds: u32 = 0
+    while r.at < end {
+        r.align(8)
+        let code = r.byte()?
+        let sig = r.signature()?
+        match code {
+            1 => msg.path = r.string()?,
+            2 => msg.iface = r.string()?,
+            3 => msg.member = r.string()?,
+            4 => msg.error = r.string()?,
+            5 => msg.reply_to = r.u32()?,
+            7 => msg.sender = r.string()?,
+            8 => msg.sig = r.signature()?,
+            9 => fds = r.u32()?,
+            _ => r.skip(sig)?,
+        }
+    }
+    bus.pipe.inb.consume(body_at + body_len)
+    if fds > 0 && bus.pipe.fds.len() > 0 {
+        msg.fd = bus.pipe.fds[0]
+        let _ = bus.pipe.fds.remove(0) ?? -1
+    }
+    .Some(move msg)
+}
+
+/// Sends a call and waits for its answer. What arrives meanwhile is kept in `held`.
+pub fn Bus.ask(mut bus: Bus, dest: str, path: str, iface: str, member: str, sig: str, body: Wr) -> BusMsg needs { Posix } fails { Trouble } {
+    let serial = bus.send(dest, path, iface, member, sig, body, true)
+    let deadline = now_ms() + 10_000
+    while now_ms() < deadline {
+        while bus.take()? is .Some(msg) {
+            if msg.reply_to == serial && msg.kind == REPLY { return msg.clone() }
+            if msg.reply_to == serial && msg.kind == ERROR { fail failure(member, msg) }
+            if msg.kind == SIGNAL || msg.kind == CALL { bus.held.push(msg.clone()) }
+        }
+        if wait_fd(bus.pipe.fd, POLLIN, 200) && !bus.pipe.fill() { fail Trouble.new("the ${bus.name} closed the connection") }
+    }
+    fail Trouble.new("$member did not answer within 10 s")
+}
+
+/// The words of an error answer.
+pub fn failure(member: str, msg: BusMsg) -> Trouble {
+    let r = msg.body.clone()
+    let text = if msg.sig.starts_with("s") { r.string() ?? "" } else { "" }
+    Trouble { what: "$member: $text (${msg.error})" }
+}
+
+pub fn Bus.call(mut bus: Bus, dest: str, path: str, iface: str, member: str, sig: str, body: Wr) -> Rd needs { Posix } fails { Trouble } {
+    let m = bus.ask(dest, path, iface, member, sig, body)?
+    if m.fd >= 0 { let _ = Posix.close(m.fd) }
+    m.body.clone()
+}
+
+/// Asks the bus for the signals `rule` describes.
+pub fn Bus.watch(mut bus: Bus, rule: str) needs { Posix } fails { Trouble } {
+    let w = Wr.new()
+    w.string(rule)
+    let _ = bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", w)?
+}
+
+/// Reads one property. The reader stands at the value; the signature says what it is.
+pub fn Bus.property(mut bus: Bus, dest: str, path: str, iface: str, name: str) -> (str, Rd) needs { Posix } fails { Trouble } {
+    let w = Wr.new()
+    w.string(iface)
+    w.string(name)
+    let r = bus.call(dest, path, "org.freedesktop.DBus.Properties", "Get", "ss", w)?
+    let sig = r.signature()?
+    (move sig, move r)
+}

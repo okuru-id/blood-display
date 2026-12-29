@@ -1,0 +1,218 @@
+/// The virtual screen: GNOME's own ScreenCast and RemoteDesktop interfaces on the session bus.
+///
+/// GNOME removes the screen when this program's bus connection closes, so nothing is left behind,
+/// however the program ends.
+namespace ipad_display
+
+const SC: str = "org.gnome.Mutter.ScreenCast"
+const SC_PATH: str = "/org/gnome/Mutter/ScreenCast"
+const RD: str = "org.gnome.Mutter.RemoteDesktop"
+const RD_PATH: str = "/org/gnome/Mutter/RemoteDesktop"
+const RD_SESSION: str = "org.gnome.Mutter.RemoteDesktop.Session"
+const DC: str = "org.gnome.Mutter.DisplayConfig"
+const DC_PATH: str = "/org/gnome/Mutter/DisplayConfig"
+
+/// Mouse button 1, as the kernel numbers it.
+const BTN_LEFT: i32 = 272
+
+pub struct ScreenOptions {
+    pub width: u32
+    pub height: u32
+    pub hz: u32
+    pub scale: f64
+    /// 0 hidden, 1 painted into the picture, 2 sent beside the picture.
+    pub cursor_mode: u32 = 2
+}
+
+/// A live virtual screen.
+pub struct Screen {
+    session: str
+    pub stream: str
+    pub node: u32
+    /// Size in the units GNOME places pointers in.
+    pub layout_w: f64
+    pub layout_h: f64
+    pub scale: f64
+    pub connector: str
+    pressed: bool
+}
+
+/// An `i` property of one of Mutter's objects, such as its API version.
+pub fn mutter_version(mut bus: Bus, dest: str, path: str) -> i32 needs { Posix } fails { Trouble } {
+    let r = get_property(mut bus, dest, path, dest, "Version")?
+    r.i32()?
+}
+
+pub fn get_property(mut bus: Bus, dest: str, path: str, iface: str, name: str) -> Rd needs { Posix } fails { Trouble } {
+    let w = Wr.new()
+    w.string(iface)
+    w.string(name)
+    let r = bus.call(dest, path, "org.freedesktop.DBus.Properties", "Get", "ss", w)?
+    let _ = r.signature()?
+    move r
+}
+
+priv fn first_string(move r: Rd) -> str fails { Trouble } { r.string()? }
+
+/// Asks GNOME for a new screen and waits until its picture stream exists.
+pub fn Screen.create(mut bus: Bus, o: ScreenOptions) -> Screen needs { Posix } fails { Trouble } {
+    let r = bus.call(RD, RD_PATH, RD, "CreateSession", "", Wr.new())?
+    let session = r.string()?
+    let id = first_string(get_property(mut bus, RD, session, RD_SESSION, "SessionId")?)?
+
+    let w = Wr.new()
+    let m = w.begin_array(8)
+    w.entry("remote-desktop-session-id", "s")
+    w.string(id)
+    w.end_array(m)
+    let cast = first_string(bus.call(SC, SC_PATH, SC, "CreateSession", "a{sv}", w)?)?
+
+    let v = Wr.new()
+    let props = v.begin_array(8)
+    v.entry("cursor-mode", "u")
+    v.u32(o.cursor_mode)
+    // A real screen to the shell, not "your screen is being shared".
+    v.entry("is-platform", "b")
+    v.boolean(true)
+    v.entry("modes", "aa{sv}")
+    let modes = v.begin_array(4)
+    let mode = v.begin_array(8)
+    v.entry("size", "(uu)")
+    v.align(8)
+    v.u32(o.width)
+    v.u32(o.height)
+    v.entry("refresh-rate", "d")
+    v.f64(o.hz.to_f64())
+    v.entry("is-preferred", "b")
+    v.boolean(true)
+    v.entry("preferred-scale", "d")
+    v.f64(o.scale)
+    v.end_array(mode)
+    v.end_array(modes)
+    v.end_array(props)
+    let stream = first_string(bus.call(SC, cast, "org.gnome.Mutter.ScreenCast.Session", "RecordVirtual", "a{sv}", v)?)?
+
+    let rule = Wr.new()
+    rule.string("type='signal',interface='org.gnome.Mutter.ScreenCast.Stream',path='$stream'")
+    let _ = bus.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch", "s", rule)?
+    let _ = bus.call(RD, session, RD_SESSION, "Start", "", Wr.new())?
+    let added = bus.wait_signal(stream, "PipeWireStreamAdded", 5000)?
+    let node = added.u32()?
+    let w_px = o.width.to_f64()
+    let h_px = o.height.to_f64()
+    Screen {
+        session: move session, stream: move stream, node,
+        layout_w: w_px / o.scale, layout_h: h_px / o.scale, scale: o.scale, connector: "", pressed: false,
+    }
+}
+
+/// What GNOME made of the screen: connector, scale and layout size. False while it isn't there yet.
+pub fn Screen.locate(mut s: Screen, mut bus: Bus, width: u32, height: u32) -> bool needs { Posix } fails { Trouble } {
+    let found = find_virtual(bus.call(DC, DC_PATH, DC, "GetCurrentState", "", Wr.new())?, width, height)?
+    let .Some(p) = found else { return false }
+    s.connector = p.connector.clone()
+    s.scale = p.scale
+    let div = if p.logical { p.scale } else { 1.0 }
+    s.layout_w = width.to_f64() / div
+    s.layout_h = height.to_f64() / div
+    true
+}
+
+pub struct Placement { pub connector: str, pub scale: f64, pub logical: bool }
+
+/// Finds our screen in `GetCurrentState`'s answer: the newest virtual monitor of that size.
+///
+/// The answer is `(u a((ssss)a(siiddada{sv})a{sv}) a(iiduba(ssss)a{sv}) a{sv})`.
+pub fn find_virtual(move r: Rd, width: u32, height: u32) -> Option<Placement> fails { Trouble } {
+    let _ = r.u32()?
+    let connector = ""
+    let best = ""
+    let monitors_end = r.array(8)?
+    while r.at < monitors_end {
+        r.align(8)
+        r.align(8)
+        let name = r.string()?
+        let _ = r.string()?
+        let product = r.string()?
+        let serial = r.string()?
+        let ours = false
+        let modes_end = r.array(8)?
+        while r.at < modes_end {
+            r.align(8)
+            let _ = r.string()?
+            let mw = r.i32()?
+            let mh = r.i32()?
+            if mw == width.to_i32() && mh == height.to_i32() { ours = true }
+            r.skip("ddada{sv}")?
+        }
+        r.skip("a{sv}")?
+        if ours && product == "Virtual remote monitor" && (best.is_empty() || serial.cmp(best) is .Greater) {
+            connector = move name
+            best = move serial
+        }
+    }
+    if connector.is_empty() { return .None }
+    let scale: f64 = 0.0
+    let logical_end = r.array(8)?
+    while r.at < logical_end {
+        r.align(8)
+        r.skip("ii")?
+        let sc = r.f64()?
+        r.skip("ub")?
+        let end = r.array(8)?
+        while r.at < end {
+            r.align(8)
+            let name = r.string()?
+            r.skip("sss")?
+            if name == connector { scale = sc }
+        }
+        r.skip("a{sv}")?
+    }
+    if scale == 0.0 { return .None }
+    let logical = true
+    let props_end = r.array(8)?
+    while r.at < props_end {
+        r.align(8)
+        let key = r.string()?
+        let sig = r.signature()?
+        if key == "layout-mode" && sig == "u" { logical = r.u32()? == 1 } else { r.skip(sig)? }
+    }
+    .Some(Placement { connector: move connector, scale, logical })
+}
+
+/// Moves the pointer to a point given as fractions of the screen.
+pub fn Screen.point(s: Screen, mut bus: Bus, x: f64, y: f64) needs { Posix } {
+    let w = Wr.new()
+    w.string(s.stream)
+    w.f64(clamp01(x) * s.layout_w)
+    w.f64(clamp01(y) * s.layout_h)
+    let _ = bus.send(RD, s.session, RD_SESSION, "NotifyPointerMotionAbsolute", "sdd", w, false)
+}
+
+pub fn clamp01(v: f64) -> f64 { if v > 0.0 { if v < 1.0 { v } else { 1.0 } } else { 0.0 } }
+
+/// Presses or releases the left button; repeats change nothing.
+pub fn Screen.press(mut s: Screen, mut bus: Bus, down: bool) needs { Posix } {
+    if s.pressed == down { return }
+    s.pressed = down
+    let w = Wr.new()
+    w.i32(BTN_LEFT)
+    w.boolean(down)
+    let _ = bus.send(RD, s.session, RD_SESSION, "NotifyPointerButton", "ib", w, false)
+}
+
+/// Scrolls by pixels of the picture; content follows the fingers.
+pub fn Screen.scroll(s: Screen, mut bus: Bus, dx: f64, dy: f64) needs { Posix } {
+    if dx == 0.0 && dy == 0.0 { return }
+    let w = Wr.new()
+    w.f64(0.0 - dx / s.scale)
+    w.f64(0.0 - dy / s.scale)
+    w.u32(4)
+    let _ = bus.send(RD, s.session, RD_SESSION, "NotifyPointerAxis", "ddu", w, false)
+}
+
+/// Ends the session; GNOME removes the screen.
+pub fn Screen.stop(mut s: Screen, mut bus: Bus) needs { Posix } {
+    s.press(mut bus, false)
+    let _ = bus.call(RD, s.session, RD_SESSION, "Stop", "", Wr.new()) catch { Trouble { .. } => Rd.new([]) }
+}

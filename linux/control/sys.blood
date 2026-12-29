@@ -1,0 +1,131 @@
+/// The few POSIX calls this program needs, and a buffered byte pipe on top of them.
+namespace ipad_control
+
+@derive(Copy)
+@repr(C)
+pub struct PollFd { pub fd: i32, pub events: i16, pub revents: i16 }
+
+pub const POLLIN: i16 = 1
+pub const POLLOUT: i16 = 4
+pub const POLLERR: i16 = 8
+pub const POLLHUP: i16 = 16
+
+/// libc, and c/fd.c for what libc has only as macros.
+pub extern service Posix {
+    fn socket(domain: i32, ty: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket"
+    fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect"
+    fn poll(mut fds: [PollFd], timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll"
+    fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read"
+    fn send(fd: i32, buf: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send"
+    fn close(fd: i32) -> i32 = "close"
+    fn getuid() -> u32 = "getuid"
+    fn recv_fd(fd: i32, mut buf: [u8], mut got: i32) -> i64 fails { std.os.Errno } = "ic_recv"
+    fn send_fd(fd: i32, buf: [u8], give: i32) -> i64 fails { std.os.Errno } = "ic_send_fd"
+    fn pair(mut mine: i32, mut theirs: i32) -> i32 fails { std.os.Errno } = "ic_pair"
+    fn guard(ms: i32) -> i32 fails { std.os.Errno } = "ic_guard"
+    fn write(fd: i32, buf: [u8]) -> i64 fails { std.os.Errno } = "write"
+    fn stop_signals() -> i32 fails { std.os.Errno } = "ic_stop_signals"
+}
+
+const AF_UNIX: i32 = 1
+const SOCK_STREAM: i32 = 1
+const SOCK_CLOEXEC: i32 = 524288
+/// A peer that left is an error to handle, not a signal that kills the program.
+const MSG_NOSIGNAL: i32 = 16384
+const EINTR: i32 = 4
+const EAGAIN: i32 = 11
+
+/// Something went wrong, said in words for the person at the terminal.
+@derive(std.Eq)
+pub struct Trouble { pub what: str }
+
+pub fn Trouble.new(what: str) -> Trouble { Trouble { what: what.clone() } }
+
+/// A connected socket with a queue of bytes still to write and a buffer of bytes read.
+pub struct Pipe {
+    pub fd: i32
+    pub inb: std.bytes.Bytes
+    pub out: std.bytes.Bytes
+    /// Descriptors that came with the bytes, oldest first.
+    pub fds: Vec<i32>
+}
+
+/// Connects to a Unix socket. A leading `@` names an abstract socket.
+pub fn open_unix(path: str) -> Pipe needs { Posix } fails { std.os.Errno } {
+    let addr = std.bytes.Bytes.new()
+    addr.push_u16_le(AF_UNIX.to_u16())
+    let p: [u8] = path
+    if p.len() > 0 && p[0] == '@' {
+        addr.push_byte(0)
+        addr.push_bytes(p[1..])
+    } else {
+        addr.push_bytes(p)
+        addr.push_byte(0)
+    }
+    let fd = Posix.socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0)?
+    try { let _ = Posix.connect(fd, addr.view_of(), addr.len().to_u32())? } catch { e => { let _ = Posix.close(fd); fail e } }
+    Pipe { fd, inb: std.bytes.Bytes.new(), out: std.bytes.Bytes.new(), fds: [] }
+}
+
+pub fn Pipe.close(mut p: Pipe) needs { Posix } {
+    for fd in p.fds { let _ = Posix.close(fd) }
+    p.fds.clear()
+    if p.fd >= 0 { let _ = Posix.close(p.fd) }
+    p.fd = -1
+}
+
+/// Writes everything queued. False when the other end is gone.
+pub fn Pipe.flush(mut p: Pipe) -> bool needs { Posix } {
+    let at: u64 = 0
+    let good = true
+    while at < p.out.len() {
+        let n = Posix.send(p.fd, p.out.view_range(at, p.out.len()), MSG_NOSIGNAL) catch {
+            std.os.Errno { code } => {
+                if code == EINTR { continue }
+                good = false
+                break
+            }
+        }
+        at += n.to_u64()
+    }
+    p.out.clear()
+    good
+}
+
+/// Reads what is there now into `inb`. False when the other end is gone.
+pub fn Pipe.fill(mut p: Pipe) -> bool needs { Posix } {
+    let chunk = Vec.filled<u8>(16384, 0)
+    let got: i32 = -1
+    let n = Posix.recv_fd(p.fd, mut chunk, mut got) catch {
+        std.os.Errno { code } => { return code == EINTR || code == EAGAIN }
+    }
+    if got >= 0 { p.fds.push(got) }
+    if n == 0 { return false }
+    p.inb.push_bytes(chunk.view_of()[0..n.to_u64()])
+    true
+}
+
+/// Waits until `fd` is ready for `events`; false on timeout.
+pub fn wait_fd(fd: i32, events: i16, timeout_ms: i32) -> bool needs { Posix } {
+    let fds: [PollFd; 1] = [PollFd { fd, events, revents: 0 }]
+    let n = Posix.poll(mut fds, timeout_ms) ?? 0
+    n > 0
+}
+
+/// Reads until `inb` holds `want` bytes, giving up after `timeout_ms`.
+pub fn Pipe.fill_until(mut p: Pipe, want: u64, timeout_ms: u64) -> bool needs { Posix } {
+    let deadline = std.perf.now_ns() + timeout_ms * 1_000_000
+    while p.inb.len() < want {
+        let now = std.perf.now_ns()
+        if now >= deadline { return false }
+        if !wait_fd(p.fd, POLLIN, ((deadline - now) / 1_000_000 + 1).to_i32()) { return false }
+        if !p.fill() { return false }
+    }
+    true
+}
+
+pub fn read_u32_le(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+pub fn now_ms() -> u64 { std.perf.now_ns() / 1_000_000 }

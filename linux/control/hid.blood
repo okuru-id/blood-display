@@ -1,0 +1,167 @@
+/// What the iPad sees: one Bluetooth device that is a keyboard, a mouse and a set of media keys.
+/// Kernel key and button codes go in, HID reports come out.
+namespace ipad_control
+
+pub const KEYS: u8 = 1
+pub const MOUSE: u8 = 2
+pub const MEDIA: u8 = 3
+
+/// The HID report descriptor.
+const REPORT_MAP_HEX: str = "05010906a1018501050719e029e7150025017501950881029501750881010508190129059505750191029501750391010507190029ff150026ff0095067508810 0c0 05010902a10185020901a100 0509190129051500250195057501810295017503 8101 0501093009311601 8026ff7f751095028106 a10209481500250135014578750295 01b102 35004500 0938 16018026ff7f75109501 8106 c0 a1020948150025013501457875029501b102 35004500 050c0a3802 16018026ff7f751095018106 c0 75049501b101 c0c0 050c0901a101850 3150026ff03190 02aff037510950 18100c0"
+
+/// The descriptor's bytes. It is written above in groups, so spaces are skipped.
+pub fn report_map() -> Vec<u8> {
+    let out: Vec<u8> = []
+    let high: Option<u8> = .None
+    for c in std.bytes.of_str(REPORT_MAP_HEX) {
+        if c == ' ' { continue }
+        let v = if c >= 'a' { c - 'a' + 10 } else { c - '0' }
+        if high is .Some(h) {
+            out.push(h * 16 + v)
+            high = .None
+        } else {
+            high = .Some(v)
+        }
+    }
+    move out
+}
+
+/// Kernel key codes 1..=127 as HID keyboard usages; 0 = no such key, or a modifier.
+const USAGES: [u8; 128] = [
+    0, 41, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 45, 46, 42, 43,
+    20, 26, 8, 21, 23, 28, 24, 12, 18, 19, 47, 48, 40, 0, 4, 22,
+    7, 9, 10, 11, 13, 14, 15, 51, 52, 53, 0, 49, 29, 27, 6, 25,
+    5, 17, 16, 54, 55, 56, 0, 85, 0, 44, 57, 58, 59, 60, 61, 62,
+    63, 64, 65, 66, 67, 83, 71, 95, 96, 97, 86, 92, 93, 94, 87, 89,
+    90, 91, 98, 99, 0, 148, 100, 68, 69, 135, 146, 147, 138, 136, 139, 140,
+    88, 0, 84, 70, 0, 0, 74, 82, 75, 80, 79, 77, 81, 78, 73, 76,
+    0, 0, 0, 0, 0, 103, 0, 72, 0, 133, 144, 145, 137, 0, 0, 101,
+]
+
+pub fn usage_of(code: u32) -> u8 { if code < 128 { USAGES[code.to_u64()] } else { 0 } }
+
+/// Media keys as consumer-control usages; 0 = not one.
+pub fn media_of(code: u32) -> u16 {
+    match code {
+        113 => 0xE2,
+        114 => 0xEA,
+        115 => 0xE9,
+        163 => 0xB5,
+        164 => 0xCD,
+        165 => 0xB6,
+        166 => 0xB7,
+        172 => 0x223,
+        217 => 0x221,
+        224 => 0x70,
+        225 => 0x6F,
+        _ => 0,
+    }
+}
+
+/// Mouse buttons, from the kernel's BTN_LEFT (272) on.
+pub fn button_of(code: u32) -> u8 {
+    match code {
+        272 => 1,
+        273 => 2,
+        274 => 4,
+        275 | 278 => 8,
+        276 | 277 => 16,
+        _ => 0,
+    }
+}
+
+/// The modifier bit of a key; 0 = not a modifier.
+///
+/// With `mac`, Ctrl sends Command and Super sends Control, so Ctrl+C copies on the iPad as it does
+/// on the laptop.
+pub fn modifier_of(code: u32, mac: bool) -> u8 {
+    match code {
+        29 => if mac { 0x08 } else { 0x01 },
+        42 => 0x02,
+        56 => 0x04,
+        125 => if mac { 0x01 } else { 0x08 },
+        97 => if mac { 0x80 } else { 0x10 },
+        54 => 0x20,
+        100 => 0x40,
+        126 => if mac { 0x10 } else { 0x80 },
+        _ => 0,
+    }
+}
+
+/// Which keys and buttons are down right now.
+pub struct Held {
+    pub mac: bool
+    mods: u8
+    keys: Vec<u8>
+    media: u16
+    pub buttons: u8
+    /// A key was held long enough to repeat.
+    pub repeated: bool
+    down: Vec<u32>
+}
+
+pub fn Held.new(mac: bool) -> Held { Held { mac, mods: 0, keys: [], media: 0, buttons: 0, repeated: false, down: [] } }
+
+/// Super+Shift+Esc: give the input back to the laptop, whatever happens.
+pub fn Held.rescue(h: Held) -> bool {
+    h.down.contains(1) && (h.down.contains(42) || h.down.contains(54)) && (h.down.contains(125) || h.down.contains(126))
+}
+
+pub fn Held.any(h: Held) -> bool { h.mods != 0 || h.keys.len() > 0 || h.media != 0 || h.buttons != 0 }
+
+/// Notes a key; returns which report changed, 0 for none.
+pub fn Held.key(mut h: Held, code: u32, down: bool) -> u8 {
+    // The iPad repeats held keys by itself, so repeats from here are only noted.
+    if down && h.down.contains(code) { h.repeated = true; return 0 }
+    h.down.retain { x => x != code }
+    if down { h.down.push(code) }
+    let m = modifier_of(code, h.mac)
+    if m != 0 {
+        h.mods = if down { h.mods | m } else { h.mods & (255 - m) }
+        return KEYS
+    }
+    let c = media_of(code)
+    if c != 0 {
+        if down { h.media = c } else if h.media == c { h.media = 0 }
+        return MEDIA
+    }
+    let u = usage_of(code)
+    if u == 0 { return 0 }
+    h.keys.retain { x => x != u }
+    // Six keys at once is all the report holds; the oldest gives way.
+    if down {
+        if h.keys.len() == 6 { let _ = h.keys.remove(0) ?? 0 }
+        h.keys.push(u)
+    }
+    KEYS
+}
+
+/// Notes a button; false when the iPad has no such button.
+pub fn Held.button(mut h: Held, code: u32, down: bool) -> bool {
+    let b = button_of(code)
+    h.buttons = if down { h.buttons | b } else { h.buttons & (255 - b) }
+    b != 0
+}
+
+pub fn Held.key_report(h: Held) -> Vec<u8> {
+    let r: Vec<u8> = [h.mods, 0]
+    for k in h.keys { r.push(k) }
+    while r.len() < 8 { r.push(0) }
+    move r
+}
+
+pub fn Held.media_report(h: Held) -> Vec<u8> { [(h.media & 255).to_u8(), (h.media >> 8).to_u8()] }
+
+/// Motion right and down, wheel and pan in the report's own units.
+@derive(Copy, std.Eq, std.Show)
+pub struct Move { pub dx: i32 = 0, pub dy: i32 = 0, pub wheel: i32 = 0, pub pan: i32 = 0 }
+
+pub fn mouse_report(buttons: u8, m: Move) -> Vec<u8> {
+    let r: Vec<u8> = [buttons]
+    for v in [m.dx, m.dy, m.wheel, m.pan] {
+        let c = std.num.clamp(v, -32767, 32767)
+        r.push((c & 255).to_u8())
+        r.push(((c >> 8) & 255).to_u8())
+    }
+    move r
+}

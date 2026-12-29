@@ -1,0 +1,16 @@
+/// The window of ipad-display: finds iPads, connects, shows how it goes. The streaming is done by the
+/// `ipad-display` command, which this starts and stops.
+Package {
+    name: "ipad_display_gui"
+    version: "0.5.1"
+    toolchain: "0.0.26"
+    entry: "ipad_display_gui.main"
+    ffi: Ffi {
+        symbols: ["od_gui_*", "gtk_*", "adw_*", "g_application_send_notification", "g_notification_*"]
+        linux: Link {
+            c_sources: ["c/gui.c", "c/tray.c"]
+            c_flags: ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-I/usr/include/libadwaita-1", "-I/usr/include/gtk-4.0", "-I/usr/include/pango-1.0", "-I/usr/include/harfbuzz", "-I/usr/include/gdk-pixbuf-2.0", "-I/usr/include/glycin-2", "-I/usr/include/cairo", "-I/usr/include/freetype2", "-I/usr/include/libpng16", "-I/usr/include/pixman-1", "-I/usr/include/graphene-1.0", "-I/usr/lib/x86_64-linux-gnu/graphene-1.0/include", "-I/usr/include/fribidi", "-I/usr/include/appstream", "-I/usr/include/libmount", "-I/usr/include/blkid", "-I/usr/include/glib-2.0", "-I/usr/lib/x86_64-linux-gnu/glib-2.0/include", "-I/usr/include/sysprof-6"]
+            libs: ["adwaita-1", "gtk-4", "gio-2.0", "gobject-2.0", "glib-2.0"]
+        }
+    }
+}

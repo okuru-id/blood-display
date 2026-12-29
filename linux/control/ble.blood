@@ -1,0 +1,612 @@
+/// This computer as a Bluetooth LE keyboard and mouse: a HID service that BlueZ offers on this
+/// program's behalf (HID over GATT), with no root and no change to the Bluetooth service.
+///
+/// BlueZ hands over one socket per iPad and per report. What is written to it goes to that iPad
+/// only, so another paired device never sees a key.
+namespace ipad_control
+
+const BLUEZ: str = "org.bluez"
+const PROPS: str = "org.freedesktop.DBus.Properties"
+const OBJECTS: str = "org.freedesktop.DBus.ObjectManager"
+const CHRC: str = "org.bluez.GattCharacteristic1"
+const DESC: str = "org.bluez.GattDescriptor1"
+const SERVICE: str = "org.bluez.GattService1"
+const DEVICE: str = "org.bluez.Device1"
+const ADAPTER: str = "org.bluez.Adapter1"
+const ADVERT: str = "org.bluez.LEAdvertisement1"
+const AGENT: str = "org.bluez.Agent1"
+const ROOT: str = "/local/ipadcontrol"
+const ADVERT_PATH: str = "/local/ipadcontrol/advert"
+const AGENT_PATH: str = "/local/ipadcontrol/agent"
+
+/// How long an iPad that is back may stay silent before the service is offered anew.
+const SILENT_MS: u64 = 4000
+
+/// One characteristic of the service. Its place in `chars()` is its path.
+struct Char {
+    svc: u8
+    uuid: str
+    flags: Vec<str>
+    value: Vec<u8>
+    /// The report it carries: id and kind (1 in, 2 out, 3 feature); 0 = not a report.
+    report: u8 = 0
+    kind: u8 = 0
+}
+
+priv fn uuid16(n: str) -> str { "0000$n-0000-1000-8000-00805f9b34fb" }
+
+/// Everything needs an encrypted link, so only a paired device can read it or be sent keys.
+priv fn chars(battery: u8) -> Vec<Char> {
+    [
+        Char { svc: 0, uuid: "2a4a", flags: ["read"], value: [0x11, 0x01, 0x00, 0x02] },
+        Char { svc: 0, uuid: "2a4b", flags: ["encrypt-read"], value: report_map() },
+        Char { svc: 0, uuid: "2a4e", flags: ["read", "write-without-response"], value: [1] },
+        Char { svc: 0, uuid: "2a4c", flags: ["write-without-response"], value: [0] },
+        Char { svc: 0, uuid: "2a4d", flags: ["encrypt-read", "notify", "encrypt-notify"], value: Vec.filled<u8>(8, 0), report: KEYS, kind: 1 },
+        Char { svc: 0, uuid: "2a4d", flags: ["encrypt-read", "encrypt-write", "write-without-response"], value: [0], report: KEYS, kind: 2 },
+        Char { svc: 0, uuid: "2a4d", flags: ["encrypt-read", "notify", "encrypt-notify"], value: Vec.filled<u8>(9, 0), report: MOUSE, kind: 1 },
+        Char { svc: 0, uuid: "2a4d", flags: ["encrypt-read", "encrypt-write"], value: [0], report: MOUSE, kind: 3 },
+        Char { svc: 0, uuid: "2a4d", flags: ["encrypt-read", "notify", "encrypt-notify"], value: [0, 0], report: MEDIA, kind: 1 },
+        Char { svc: 1, uuid: "2a19", flags: ["read"], value: [battery] },
+    ]
+}
+
+/// A report's way to one iPad.
+@derive(Copy)
+struct Lane { report: u8, fd: i32 }
+
+/// A device that asked for reports.
+pub struct Host { pub path: str, lanes: Vec<Lane> }
+
+/// A pairing that waits for the person's yes.
+pub struct Wish { msg: BusMsg, pub device: str, pub code: str }
+
+/// The paired iPad this program serves. `addr` is empty before the first pairing.
+pub struct Pad { pub addr: str, pub name: str }
+
+pub struct Ble {
+    pub bus: Bus
+    pub adapter: str
+    pub name: str
+    battery: u8
+    pub hosts: Vec<Host>
+    pub pad: Pad
+    /// The chosen iPad's object, once it asked for reports.
+    pub live: str
+    /// The iPad takes scrolling in 1/120 steps.
+    pub fine: bool
+    pub pairing: bool
+    pub wish: Option<Wish>
+    /// The device the person said yes to.
+    accepted: str
+    /// When the iPad connected without asking for reports; 0 = not so.
+    silent_since: u64
+    offers: u32
+}
+
+/// One property of one BlueZ object, with simple values as text.
+pub struct Fact { pub path: str, pub iface: str, pub name: str, pub value: str }
+
+/// Reads a variant's value as text; lists of strings are joined with spaces.
+priv fn as_text(mut r: Rd, sig: str) -> str fails { Trouble } {
+    match sig {
+        "s" | "o" => r.string()?,
+        "b" => if r.u32()? == 0 { "no" } else { "yes" },
+        "y" => "${r.byte()?}",
+        "q" => "${r.u16()?}",
+        "u" => "${r.u32()?}",
+        "as" => {
+            let end = r.array(4)?
+            let all: Vec<str> = []
+            while r.at < end { all.push(r.string()?) }
+            std.text.join(all, " ")
+        }
+        _ => {
+            r.skip(sig)?
+            ""
+        }
+    }
+}
+
+/// Everything BlueZ has to say about its objects.
+pub fn facts(mut bus: Bus) -> Vec<Fact> needs { Posix } fails { Trouble } {
+    let r = bus.call(BLUEZ, "/", OBJECTS, "GetManagedObjects", "", Wr.new())?
+    let out: Vec<Fact> = []
+    let end = r.array(8)?
+    while r.at < end {
+        r.align(8)
+        let path = r.string()?
+        let ifaces = r.array(8)?
+        while r.at < ifaces {
+            r.align(8)
+            let iface = r.string()?
+            out.push(Fact { path: path.clone(), iface: iface.clone(), name: "", value: "" })
+            let props = r.array(8)?
+            while r.at < props {
+                r.align(8)
+                let name = r.string()?
+                let sig = r.signature()?
+                let value = as_text(mut r, sig)?
+                out.push(Fact { path: path.clone(), iface: iface.clone(), name: move name, value: move value })
+            }
+        }
+    }
+    move out
+}
+
+pub fn fact(all: Vec<Fact>, path: str, iface: str, name: str) -> Option<str> {
+    for f in all {
+        if f.path == path && f.iface == iface && f.name == name { return .Some(f.value.clone()) }
+    }
+    .None
+}
+
+/// The first adapter that can act as a Bluetooth LE device, or the one called `want`.
+pub fn pick_adapter(all: Vec<Fact>, want: str) -> str fails { Trouble } {
+    let seen = false
+    for f in all {
+        if f.iface != ADAPTER || !f.name.is_empty() { continue }
+        if !want.is_empty() && !f.path.ends_with("/$want") { continue }
+        seen = true
+        if fact(all, f.path, "org.bluez.LEAdvertisingManager1", "") is .None { continue }
+        if fact(all, f.path, "org.bluez.GattManager1", "") is .None { continue }
+        if (fact(all, f.path, ADAPTER, "Powered") ?? "no") != "yes" { fail Trouble.new("Bluetooth is off: turn it on in the quick settings") }
+        return f.path.clone()
+    }
+    if seen { fail Trouble.new("this Bluetooth adapter cannot act as a Bluetooth LE device") }
+    fail Trouble.new("no Bluetooth adapter found")
+}
+
+pub fn Ble.open(address: str, adapter: str, name: str, move pad: Pad, battery: u8) -> Ble needs { Posix } fails { Trouble } {
+    let bus = Bus.open(address, "system bus")?
+    let all = facts(mut bus)?
+    let adapter = pick_adapter(all, adapter)?
+    bus.watch("type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'")?
+    bus.watch("type='signal',sender='org.bluez',path='$adapter',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'")?
+    bus.watch("type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesRemoved'")?
+    bus.watch("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'")?
+    let shown = if name.is_empty() { fact(all, adapter, ADAPTER, "Alias") ?? "Linux" } else { name.clone() }
+    let here = false
+    for f in all {
+        if f.iface == DEVICE && f.name == "Address" && f.value == pad.addr && fact(all, f.path, DEVICE, "Connected") == .Some("yes") { here = true }
+    }
+    Ble {
+        bus: move bus, adapter: move adapter, name: move shown, battery, hosts: [], pad: move pad, live: "", fine: false,
+        pairing: false, wish: .None, accepted: "", silent_since: if here { now_ms() } else { 0 }, offers: 0,
+    }
+}
+
+/// Sends a call to BlueZ and answers BlueZ's own calls until the reply is there: registering
+/// makes BlueZ ask for the objects first.
+priv fn Ble.ask(mut b: Ble, path: str, iface: str, member: str, sig: str, body: Wr) needs { Posix } fails { Trouble } {
+    let serial = b.bus.send(BLUEZ, path, iface, member, sig, body, true)
+    let deadline = now_ms() + 10_000
+    while now_ms() < deadline {
+        while b.bus.take()? is .Some(msg) {
+            if msg.reply_to == serial && msg.kind == REPLY { return }
+            if msg.reply_to == serial && msg.kind == ERROR { fail failure(member, msg) }
+            b.handle(msg)?
+        }
+        if wait_fd(b.bus.pipe.fd, POLLIN, 200) && !b.bus.pipe.fill() { fail Trouble.new("the system bus closed the connection") }
+    }
+    fail Trouble.new("$member did not answer within 10 s")
+}
+
+priv fn object_and_no_options(path: str) -> Wr {
+    let w = Wr.new()
+    w.string(path)
+    let m = w.begin_array(8)
+    w.end_array(m)
+    move w
+}
+
+/// Offers the HID service. BlueZ takes it back by itself when this program ends.
+pub fn Ble.offer(mut b: Ble) needs { Posix } fails { Trouble } {
+    let at = b.adapter.clone()
+    b.ask(at, "org.bluez.GattManager1", "RegisterApplication", "oa{sv}", object_and_no_options(ROOT))?
+}
+
+/// Starts to be visible for the iPad: for everyone while pairing, otherwise only to devices that
+/// know this computer already.
+pub fn Ble.advertise(mut b: Ble) needs { Posix } fails { Trouble } {
+    let at = b.adapter.clone()
+    b.ask(at, "org.bluez.LEAdvertisingManager1", "RegisterAdvertisement", "oa{sv}", object_and_no_options(ADVERT_PATH))?
+}
+
+/// Answers pairing requests, for as long as this program runs.
+pub fn Ble.accept_pairing(mut b: Ble) needs { Posix } fails { Trouble } {
+    b.pairing = true
+    let w = Wr.new()
+    w.string(AGENT_PATH)
+    w.string("DisplayYesNo")
+    b.ask("/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", "os", w)?
+    let d = Wr.new()
+    d.string(AGENT_PATH)
+    b.ask("/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent", "o", d)?
+}
+
+/// Pairing is over: no more requests are answered, and only the iPad sees this computer.
+pub fn Ble.settle(mut b: Ble) needs { Posix } fails { Trouble } {
+    b.pairing = false
+    b.accepted = ""
+    let at = b.adapter.clone()
+    let w = Wr.new()
+    w.string(AGENT_PATH)
+    b.ask("/org/bluez", "org.bluez.AgentManager1", "UnregisterAgent", "o", w)?
+    let v = Wr.new()
+    v.string(ADVERT_PATH)
+    b.ask(at, "org.bluez.LEAdvertisingManager1", "UnregisterAdvertisement", "o", v)?
+    b.advertise()?
+}
+
+/// Takes the service back and offers it again. BlueZ then tells the iPad that the service changed,
+/// and the iPad asks for its reports anew.
+///
+/// Needed because BlueZ (5.85 and before the fix of December 2026) forgets, when a paired device
+/// reconnects, that it had asked for an application's reports; the device does not ask twice.
+priv fn Ble.offer_again(mut b: Ble) needs { Posix } fails { Trouble } {
+    let at = b.adapter.clone()
+    b.drop_hosts()
+    let w = Wr.new()
+    w.string(ROOT)
+    b.ask(at, "org.bluez.GattManager1", "UnregisterApplication", "o", w)?
+    b.offer()?
+}
+
+/// Leaves BlueZ, which then withdraws the service and the advertisement.
+pub fn Ble.close(mut b: Ble) needs { Posix } {
+    b.drop_hosts()
+    b.bus.pipe.close()
+}
+
+priv fn Ble.drop_hosts(mut b: Ble) needs { Posix } {
+    for h in b.hosts { for l in h.lanes { let _ = Posix.close(l.fd) } }
+    b.hosts.clear()
+    b.live = ""
+    b.fine = false
+}
+
+/// Puts one characteristic, or a descriptor's reference to it, into the answer.
+priv fn put_strings(mut w: Wr, key: str, list: Vec<str>) {
+    w.entry(key, "as")
+    let m = w.begin_array(4)
+    for s in list { w.string(s) }
+    w.end_array(m)
+}
+
+priv fn put_string(mut w: Wr, key: str, sig: str, value: str) {
+    w.entry(key, sig)
+    w.string(value)
+}
+
+/// The answer to GetManagedObjects: `a{oa{sa{sv}}}`.
+priv fn Ble.objects(b: Ble) -> Wr {
+    let w = Wr.new()
+    let all = w.begin_array(8)
+    let names: Vec<str> = ["1812", "180f"]
+    for s in 0..names.len() {
+        w.align(8)
+        w.string("$ROOT/s$s")
+        let ifaces = w.begin_array(8)
+        w.align(8)
+        w.string(SERVICE)
+        let p = w.begin_array(8)
+        put_string(mut w, "UUID", "s", uuid16(names[s]))
+        w.entry("Primary", "b")
+        w.boolean(true)
+        w.end_array(p)
+        w.end_array(ifaces)
+    }
+    let list = chars(b.battery)
+    for i in 0..list.len() {
+        let path = "$ROOT/s${list[i].svc}/c$i"
+        w.align(8)
+        w.string(path)
+        let ifaces = w.begin_array(8)
+        w.align(8)
+        w.string(CHRC)
+        let p = w.begin_array(8)
+        put_string(mut w, "UUID", "s", uuid16(list[i].uuid))
+        put_string(mut w, "Service", "o", "$ROOT/s${list[i].svc}")
+        put_strings(mut w, "Flags", list[i].flags)
+        if list[i].kind == 1 {
+            // Its presence makes BlueZ ask for a socket per device instead of signals to all.
+            w.entry("NotifyAcquired", "b")
+            w.boolean(false)
+        }
+        w.end_array(p)
+        w.end_array(ifaces)
+        if list[i].kind == 0 { continue }
+        w.align(8)
+        w.string("$path/d")
+        let di = w.begin_array(8)
+        w.align(8)
+        w.string(DESC)
+        let dp = w.begin_array(8)
+        put_string(mut w, "UUID", "s", uuid16("2908"))
+        put_string(mut w, "Characteristic", "o", path)
+        put_strings(mut w, "Flags", ["read"])
+        w.end_array(dp)
+        w.end_array(di)
+    }
+    w.end_array(all)
+    move w
+}
+
+priv fn Ble.advert(b: Ble) -> Wr {
+    let w = Wr.new()
+    let p = w.begin_array(8)
+    put_string(mut w, "Type", "s", "peripheral")
+    put_strings(mut w, "ServiceUUIDs", [uuid16("1812")])
+    w.entry("Appearance", "q")
+    // A keyboard.
+    w.u16(0x03C1)
+    put_string(mut w, "LocalName", "s", b.name)
+    w.entry("Discoverable", "b")
+    w.boolean(b.pairing)
+    w.end_array(p)
+    move w
+}
+
+/// The options BlueZ sends along: which device asks, and from which byte on.
+struct Asked { device: str = "", offset: u64 = 0, mtu: u16 = 23 }
+
+priv fn asked(mut r: Rd) -> Asked fails { Trouble } {
+    let a = Asked {}
+    let end = r.array(8)?
+    while r.at < end {
+        r.align(8)
+        let key = r.string()?
+        let sig = r.signature()?
+        if key == "device" && sig == "o" { a.device = r.string()?; continue }
+        if key == "offset" && sig == "q" { a.offset = r.u16()?.to_u64(); continue }
+        if key == "mtu" && sig == "q" { a.mtu = r.u16()?; continue }
+        r.skip(sig)?
+    }
+    move a
+}
+
+/// The place in `chars()` a path names, and whether it is the descriptor.
+priv fn which(path: str) -> Option<(u64, bool)> {
+    let parts = path.split("/")
+    if !path.starts_with("$ROOT/s") || parts.len() < 5 || !parts[4].starts_with("c") { return .None }
+    let n = std.num.parse_u64(parts[4][1..]) ?? std.u64.MAX
+    if n >= chars(0).len() { return .None }
+    .Some((n, parts.len() == 6))
+}
+
+/// Handles one message from BlueZ.
+pub fn Ble.handle(mut b: Ble, msg: BusMsg) needs { Posix } fails { Trouble } {
+    if msg.fd >= 0 { let _ = Posix.close(msg.fd) }
+    if msg.kind == SIGNAL { b.hear(msg)?; return }
+    if msg.kind != CALL { return }
+    let r = msg.body.clone()
+    match msg.member {
+        "GetManagedObjects" => b.bus.reply(msg, "a{oa{sa{sv}}}", b.objects()),
+        "GetAll" => {
+            let nothing = Wr.new()
+            let m = nothing.begin_array(8)
+            nothing.end_array(m)
+            b.bus.reply(msg, "a{sv}", if msg.path == ADVERT_PATH { b.advert() } else { nothing })
+        }
+        "ReadValue" => {
+            let a = asked(mut r)?
+            let .Some(at) = which(msg.path) else { b.bus.refuse(msg, "org.bluez.Error.Failed", "no such value"); return }
+            let c = chars(b.battery)
+            let value: Vec<u8> = c[at.0].value.clone()
+            if at.1 { value = [c[at.0].report, c[at.0].kind] }
+            if !at.1 && c[at.0].kind == 3 { value = [if b.fine { 5 } else { 0 }] }
+            let w = Wr.new()
+            w.bytes(value[std.num.min(a.offset, value.len())..])
+            b.bus.reply(msg, "ay", w)
+        }
+        "WriteValue" => {
+            let v = r.bytes()?
+            let a = asked(mut r)?
+            if which(msg.path) is .Some(at) {
+                // Only the serving iPad may choose how scrolling is counted.
+                if chars(0)[at.0].kind == 3 && v.len() > 0 && (b.live.is_empty() || a.device == b.live) { b.fine = v[0] & 3 != 0 }
+            }
+            b.bus.reply(msg, "", Wr.new())
+        }
+        "AcquireNotify" => b.lend(msg, asked(mut r)?),
+        "RequestConfirmation" => {
+            let device = r.string()?
+            let code = "${r.u32()?}"
+            while code.len() < 6 { code = "0$code" }
+            b.wish = .Some(Wish { msg: msg.clone(), device: move device, code: move code })
+        }
+        "RequestAuthorization" => {
+            let device = r.string()?
+            b.wish = .Some(Wish { msg: msg.clone(), device: move device, code: "" })
+        }
+        "AuthorizeService" => {
+            // Sound and calls stay where they are: this computer is only a keyboard to the iPad.
+            b.bus.refuse(msg, "org.bluez.Error.Rejected", "only a keyboard and mouse here")
+        }
+        "Cancel" => {
+            b.wish = .None
+            b.bus.reply(msg, "", Wr.new())
+        }
+        "StartNotify" | "StopNotify" | "Release" | "Confirm" => b.bus.reply(msg, "", Wr.new()),
+        _ => b.bus.refuse(msg, "org.freedesktop.DBus.Error.UnknownMethod", "not offered here"),
+    }
+}
+
+/// Gives BlueZ a socket for one report to one device.
+priv fn Ble.lend(mut b: Ble, msg: BusMsg, a: Asked) needs { Posix } {
+    let report: u8 = 0
+    if which(msg.path) is .Some(at) { report = chars(0)[at.0].report }
+    let mine: i32 = -1
+    let theirs: i32 = -1
+    let _ = Posix.pair(mut mine, mut theirs) ?? -1
+    if report == 0 || mine < 0 { b.bus.refuse(msg, "org.bluez.Error.Failed", "no such report"); return }
+    let w = Wr.new()
+    w.u32(0)
+    w.u16(a.mtu)
+    let sent = b.bus.reply_fd(msg, "hq", w, theirs)
+    let _ = Posix.close(theirs)
+    if !sent { let _ = Posix.close(mine); return }
+    let at = b.hosts.len()
+    for i in 0..b.hosts.len() { if b.hosts[i].path == a.device { at = i } }
+    if at == b.hosts.len() { b.hosts.push(Host { path: a.device.clone(), lanes: [] }) }
+    let keep: Vec<Lane> = []
+    for l in b.hosts[at].lanes { if l.report == report { let _ = Posix.close(l.fd) } else { keep.push(l) } }
+    keep.push(Lane { report, fd: mine })
+    b.hosts[at].lanes = move keep
+}
+
+priv fn Ble.hear(mut b: Ble, msg: BusMsg) needs { Posix } fails { Trouble } {
+    let r = msg.body.clone()
+    if msg.member == "NameOwnerChanged" { fail Trouble.new("the Bluetooth service stopped or restarted") }
+    if msg.member == "InterfacesRemoved" {
+        if r.string()? == b.adapter { fail Trouble.new("the Bluetooth adapter is gone") }
+        return
+    }
+    if msg.member != "PropertiesChanged" { return }
+    let _ = r.string()?
+    let end = r.array(8)?
+    while r.at < end {
+        r.align(8)
+        let key = r.string()?
+        let sig = r.signature()?
+        let value = as_text(mut r, sig)?
+        if key == "Powered" && msg.path == b.adapter && value == "no" { fail Trouble.new("Bluetooth was turned off") }
+        if key != "Connected" { continue }
+        if value == "yes" {
+            if b.is_pad(msg.path) && b.live.is_empty() { b.silent_since = now_ms(); b.offers = 0 }
+        } else {
+            b.lost(msg.path)
+        }
+    }
+}
+
+priv fn Ble.lost(mut b: Ble, path: str) needs { Posix } {
+    if path.is_empty() { return }
+    let keep: Vec<Host> = []
+    for h in b.hosts {
+        if h.path != path { keep.push(h.clone()); continue }
+        for l in h.lanes { let _ = Posix.close(l.fd) }
+    }
+    b.hosts = move keep
+    if b.live == path { b.live = ""; b.fine = false }
+    if b.is_pad(path) { b.silent_since = 0 }
+}
+
+/// Whether this object is the chosen iPad. BlueZ names objects after addresses, but an object made
+/// before pairing keeps the iPad's temporary one, so the address is asked for.
+priv fn Ble.is_pad(mut b: Ble, path: str) -> bool needs { Posix } {
+    if b.pad.addr.is_empty() || path.is_empty() { return false }
+    (b.about(path, "Address") ?? "") == b.pad.addr
+}
+
+/// A text property of a device.
+priv fn Ble.about(mut b: Ble, path: str, name: str) -> str needs { Posix } fails { Trouble } {
+    let v = b.bus.property(BLUEZ, path, DEVICE, name)?
+    v.1.string()?
+}
+
+/// Works through what BlueZ sent. Call it when the bus is readable and once in a while.
+/// True when something about the iPad changed.
+pub fn Ble.turn(mut b: Ble) -> bool needs { Posix } fails { Trouble } {
+    let was = b.live.clone()
+    while true {
+        if b.bus.held.len() > 0 {
+            let first = b.bus.held[0].clone()
+            let _ = b.bus.held.remove(0) catch { std.NotFound { .. } => { break } }
+            b.handle(first)?
+            continue
+        }
+        let .Some(msg) = b.bus.take()? else { break }
+        b.handle(msg)?
+    }
+    if b.live.is_empty() { b.choose()? }
+    if !b.live.is_empty() { b.silent_since = 0 }
+    if b.silent_since > 0 && now_ms() - b.silent_since > SILENT_MS && b.offers < 3 {
+        b.silent_since = now_ms()
+        b.offers += 1
+        b.offer_again()?
+    }
+    b.live != was
+}
+
+/// Looks for the iPad among the devices that asked for reports.
+priv fn Ble.choose(mut b: Ble) needs { Posix } fails { Trouble } {
+    for i in 0..b.hosts.len() {
+        if !(b.lane(i, KEYS) >= 0 && b.lane(i, MOUSE) >= 0) { continue }
+        let path = b.hosts[i].path.clone()
+        if b.pairing && path == b.accepted {
+            let addr = b.about(path, "Address")?
+            let name = b.about(path, "Alias")?
+            b.pad = Pad { addr: move addr, name: move name }
+        } else if !b.is_pad(path) {
+            continue
+        }
+        b.live = move path
+        return
+    }
+}
+
+priv fn Ble.lane(b: Ble, host: u64, report: u8) -> i32 {
+    for l in b.hosts[host].lanes { if l.report == report { return l.fd } }
+    -1
+}
+
+/// Says yes or no to a pairing.
+pub fn Ble.answer(mut b: Ble, yes: bool) needs { Posix } {
+    let .Some(w) = b.wish.clone() else { return }
+    b.wish = .None
+    if yes {
+        b.accepted = w.device.clone()
+        b.bus.reply(w.msg, "", Wr.new())
+    } else {
+        b.bus.refuse(w.msg, "org.bluez.Error.Rejected", "not accepted")
+    }
+}
+
+/// The name of a device, for asking about it.
+pub fn Ble.name_of(mut b: Ble, path: str) -> str needs { Posix } {
+    b.about(path, "Alias") ?? "a device"
+}
+
+/// The sockets to watch: BlueZ closes them when the iPad goes.
+pub fn Ble.lanes(b: Ble) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for h in b.hosts { if h.path == b.live { for l in h.lanes { out.push(l.fd) } } }
+    move out
+}
+
+/// BlueZ closed a socket.
+pub fn Ble.hung_up(mut b: Ble) needs { Posix } {
+    let gone = b.live.clone()
+    b.lost(gone)
+}
+
+/// Sends one report to the iPad. False when it is gone.
+pub fn Ble.report(mut b: Ble, id: u8, data: Vec<u8>) -> bool needs { Posix } {
+    for i in 0..b.hosts.len() {
+        if b.hosts[i].path != b.live { continue }
+        let fd = b.lane(i, id)
+        // Not every iPad asks for the media keys.
+        if fd < 0 { return true }
+        let n = Posix.send(fd, data, 16384) ?? -1
+        if n >= 0 { return true }
+        b.hung_up()
+        return false
+    }
+    false
+}
+
+/// Removes the pairing with an iPad on this side.
+pub fn forget_device(mut bus: Bus, addr: str) -> bool needs { Posix } fails { Trouble } {
+    let all = facts(mut bus)?
+    let found = false
+    for f in all {
+        if f.iface != DEVICE || f.name != "Address" || f.value != addr { continue }
+        let w = Wr.new()
+        w.string(f.path)
+        let _ = bus.call(BLUEZ, fact(all, f.path, DEVICE, "Adapter") ?? "", ADAPTER, "RemoveDevice", "o", w)?
+        found = true
+    }
+    found
+}
