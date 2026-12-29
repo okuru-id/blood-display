@@ -20,7 +20,9 @@ struct LaptopFeatures: Equatable {
 @MainActor
 final class InputSender {
     var send: (([String: Any]) -> Void)?
-    private(set) var features = LaptopFeatures()
+    /// Ganti hanya sesudah `reset`, supaya yang masih menempel dilepas dengan cara lama. Laptop tidak boleh
+    /// melihat jari yang sama turun dua kali: GNOME Shell berhenti karenanya.
+    var features = LaptopFeatures()
     var pictureSize = CGSize(width: 1, height: 1) {
         didSet {
             translator.pictureWidth = Double(pictureSize.width)
@@ -33,13 +35,6 @@ final class InputSender {
     private var pencil: ObjectIdentifier?
     private var pressedKeys: Set<Int> = []
     private var decision: Task<Void, Never>?
-
-    /// Gambar baru dimulai. Yang masih menempel dilepas dulu dengan cara lama, karena laptop tidak boleh
-    /// melihat jari yang sama turun dua kali: GNOME Shell berhenti karenanya.
-    func begin(_ features: LaptopFeatures) {
-        reset()
-        self.features = features
-    }
 
     // MARK: Jari dan Pencil
 

@@ -35,7 +35,7 @@ final class StreamModel: ObservableObject {
         server.onCursor = { spot in pointer.put(spot) { screen.move(to: $0) } }
         server.onCursorPicture = { picture in DispatchQueue.main.async { screen.setPointer(picture) } }
         let server = server
-        input.send = { server.send($0) }
+        input.send = { server.sendInput($0) }
         server.onEvent = { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
@@ -102,7 +102,9 @@ final class StreamModel: ObservableObject {
             log.add("menerima layar laptop \(width)x\(height)")
             screen.videoSize = CGSize(width: width, height: height)
             input.pictureSize = screen.videoSize
-            input.begin(features)
+            input.reset()
+            server.directInputToActive()
+            input.features = features
             screen.input = input
             screen.becomeFirstResponder()
             state = .playing(width: width, height: height)

@@ -43,6 +43,9 @@ final class LaptopServer {
     /// Sambungan yang gambarnya sedang diputar, dibaca dari utas pembaca.
     private let lock = NSLock()
     private var active: LaptopConnection?
+    /// Yang menerima sentuhan. Baru berganti sesudah sentuhan lama dilepas, jadi laptop yang baru
+    /// menyambung tidak menerima sisa gerak jari yang turunnya tidak pernah dilihatnya.
+    private var inputTarget: LaptopConnection?
 
     private let decoding = DispatchQueue(label: "ipad-display.dekode", qos: .userInteractive)
     /// Keduanya hanya disentuh di antrean `decoding`.
@@ -77,9 +80,13 @@ final class LaptopServer {
         }
     }
 
-    /// Mengirim ke laptop yang layarnya sedang tampil.
-    func send(_ message: [String: Any]) {
-        lock.withLock { active }?.send(message)
+    func sendInput(_ message: [String: Any]) {
+        lock.withLock { inputTarget }?.send(message)
+    }
+
+    /// Mulai sekarang sentuhan dikirim ke laptop yang layarnya sedang tampil.
+    func directInputToActive() {
+        lock.withLock { inputTarget = active }
     }
 
     private func hello() -> [String: Any] {
@@ -232,6 +239,7 @@ final class LaptopServer {
 
     private func closed(_ connection: LaptopConnection, _ why: String) {
         let wasActive = lock.withLock { () -> Bool in
+            if inputTarget === connection { inputTarget = nil }
             guard active === connection else { return false }
             active = nil
             return true
