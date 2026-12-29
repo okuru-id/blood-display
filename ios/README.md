@@ -6,27 +6,6 @@ App iPad untuk menjadikan iPad layar kedua Linux. Versi 0.1.0 baru app kosong: m
 
 GitHub Actions membuat `IpadDisplay.ipa` tanpa tanda tangan setiap ada perubahan di `main`. Build hanya jalan selama repo ini publik, supaya tidak memotong jatah menit.
 
-## Pasang lewat tautan, tanpa kabel
-
-Isi secrets sekali saja, dari laptop:
-
-```bash
-base64 -w0 FOLDER_KUNCI/NAMA.p12 | gh secret set IOS_P12 -R okuru-id/ipad-display
-base64 -w0 FOLDER_KUNCI/NAMA.mobileprovision | gh secret set IOS_PROFILE -R okuru-id/ipad-display
-gh secret set IOS_P12_PASSWORD -R okuru-id/ipad-display
-gh workflow run ipad.yml -R okuru-id/ipad-display
-```
-
-Setelah itu setiap build di `main` ditandatangani dan diterbitkan di rilis `ios`. Buka alamat ini di Safari pada iPad, lalu pilih Install:
-
-```
-itms-services://?action=download-manifest&url=https://github.com/okuru-id/ipad-display/releases/download/ios/manifest.plist
-```
-
-Hanya iPad yang terdaftar di profil yang bisa memasangnya, dan Developer Mode harus menyala (Settings > Privacy & Security).
-
-Rilis itu publik. Profil di dalam app memuat nama dan ID tim Apple serta ID perangkat yang terdaftar, jadi siapa pun yang mengunduhnya bisa membacanya. Kunci dan password tidak ikut.
-
 ## Pasang lewat kabel dari Ubuntu
 
 Dengan cara ini app bertanda tangan tidak pernah keluar dari laptop. Sekali saja:
@@ -49,6 +28,18 @@ ios/scripts/pasang.sh ~/folder-kunci
 ```
 
 Folder itu berisi satu `.p12` dan satu `.mobileprovision`. Simpan di luar repo ini. Password diminta di terminal dan tidak disimpan. App ID di profil harus mencakup `com.kurob.ipaddisplay`.
+
+## Pasang lewat tautan (mati)
+
+Workflow juga bisa menandatangani app dan menerbitkannya di rilis `ios`, supaya iPad memasangnya lewat tautan tanpa kabel. Jalur ini mati selama variabel repo `TERBITKAN_RILIS` tidak berisi `ya`.
+
+Jangan nyalakan di repo publik tanpa izin pemilik tim Apple. Profil di dalam app memuat nama tim, sertifikat, dan ID semua perangkat yang terdaftar di profil itu, termasuk milik orang lain, dan siapa pun bisa mengunduhnya.
+
+Yang dibutuhkan kalau dinyalakan: secrets `IOS_P12` dan `IOS_PROFILE` (base64), `IOS_P12_PASSWORD`, dan variabel `TERBITKAN_RILIS`. Tautannya:
+
+```
+itms-services://?action=download-manifest&url=https://github.com/okuru-id/ipad-display/releases/download/ios/manifest.plist
+```
 
 ## Membaca crash
 

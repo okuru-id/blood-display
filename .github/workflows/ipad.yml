@@ -1,7 +1,7 @@
 name: ipad
-# Membuat app iPad tanpa tanda tangan. Kalau secrets IOS_P12, IOS_P12_PASSWORD, dan
-# IOS_PROFILE diisi, app juga ditandatangani dan diterbitkan supaya iPad bisa memasangnya
-# lewat tautan. Tanpa secrets, tanda tangani di laptop dengan ios/scripts/pasang.sh.
+# Membuat app iPad tanpa tanda tangan; tanda tangani di laptop dengan ios/scripts/pasang.sh.
+# Job "tautan" mati kecuali variabel repo TERBITKAN_RILIS berisi "ya", karena rilis publik
+# membuka isi profil: nama tim, sertifikat, dan ID semua perangkat yang terdaftar.
 on:
   workflow_dispatch:
   push:
@@ -53,28 +53,22 @@ jobs:
 
   tautan:
     needs: ipa
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && vars.TERBITKAN_RILIS == 'ya' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     env:
-      IOS_P12: ${{ secrets.IOS_P12 }}
       TAG: ios
     steps:
-      - name: Cek secrets
-        if: env.IOS_P12 == ''
-        run: echo "::notice::Secrets tanda tangan belum diisi, jadi app tidak diterbitkan."
       - uses: actions/checkout@v7
-        if: env.IOS_P12 != ''
       - uses: actions/download-artifact@v7
-        if: env.IOS_P12 != ''
         with:
           name: ipad
           path: build
       - name: Tanda tangani
-        if: env.IOS_P12 != ''
         env:
+          IOS_P12: ${{ secrets.IOS_P12 }}
           IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
           IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
         run: |
@@ -86,7 +80,6 @@ jobs:
           ZSIGN="$RUNNER_TEMP/zsign" ios/scripts/tandatangani.sh build/IpadDisplay.ipa siap \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
       - name: Terbitkan
-        if: env.IOS_P12 != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
