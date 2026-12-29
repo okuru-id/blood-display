@@ -1,11 +1,12 @@
 name: ipad
-# Membuat app iPad tanpa tanda tangan. Tidak ada kunci atau akun Apple di sini:
-# tanda tangan terjadi di laptop, lewat ios/scripts/pasang.sh.
+# Membuat app iPad tanpa tanda tangan. Kalau secrets IOS_P12, IOS_P12_PASSWORD, dan
+# IOS_PROFILE diisi, app juga ditandatangani dan diterbitkan supaya iPad bisa memasangnya
+# lewat tautan. Tanpa secrets, tanda tangani di laptop dengan ios/scripts/pasang.sh.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["ios/**", ".github/workflows/ipad.yml", "!ios/blood-core/**", "!**.md", "!ios/scripts/**"]
+    paths: ["ios/**", ".github/workflows/ipad.yml", "!ios/blood-core/**", "!**.md", "!ios/scripts/pasang.sh"]
 
 permissions:
   contents: read
@@ -49,3 +50,48 @@ jobs:
           path: ios/dist/
           if-no-files-found: error
           retention-days: 30
+
+  tautan:
+    needs: ipa
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      IOS_P12: ${{ secrets.IOS_P12 }}
+      TAG: ios
+    steps:
+      - name: Cek secrets
+        if: env.IOS_P12 == ''
+        run: echo "::notice::Secrets tanda tangan belum diisi, jadi app tidak diterbitkan."
+      - uses: actions/checkout@v7
+        if: env.IOS_P12 != ''
+      - uses: actions/download-artifact@v7
+        if: env.IOS_P12 != ''
+        with:
+          name: ipad
+          path: build
+      - name: Tanda tangani
+        if: env.IOS_P12 != ''
+        env:
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+        run: |
+          set -euo pipefail
+          (cd build && sha256sum -c SHA256SUMS.txt)
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/zsign.tgz" https://github.com/zhlynn/zsign/releases/download/v1.1.2/zsign-linux-x86_64.tar.gz
+          echo "d55e6a8650949a260892a9687ac1dfe4a9c79c2e3ecfe00a0eeb09b7b694282e  $RUNNER_TEMP/zsign.tgz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/zsign.tgz" -C "$RUNNER_TEMP" zsign
+          ZSIGN="$RUNNER_TEMP/zsign" ios/scripts/tandatangani.sh build/IpadDisplay.ipa siap \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+      - name: Terbitkan
+        if: env.IOS_P12 != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "iPad Display untuk iPad" \
+              --notes "Build terakhir. Hanya bisa dipasang di iPad yang terdaftar di profil."
+          gh release upload "$TAG" siap/IpadDisplay.ipa siap/manifest.plist --clobber
