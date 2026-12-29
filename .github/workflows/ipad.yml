@@ -18,7 +18,7 @@ jobs:
   ipa:
     # Di repo privat menit macOS memotong jatah, jadi build hanya jalan di repo publik.
     if: ${{ !github.event.repository.private }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     defaults:
       run:
@@ -53,7 +53,7 @@ jobs:
   blood:
     name: Library Blood untuk iPad (percobaan)
     if: ${{ !github.event.repository.private }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     continue-on-error: true
     env:
