@@ -110,7 +110,10 @@ jobs:
         run: |
           python3 -u uji/uji_sentuhan.py "$UDID" xcodebuild test-without-building -project IpadDisplay.xcodeproj \
             -scheme IpadDisplay -configuration Release -destination "id=$UDID" -derivedDataPath out \
-            ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -only-testing:UjiSentuhan/UjiSentuhan/testIsyarat
+            ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -only-testing:UjiSentuhan/UjiSentuhan/testIsyarat || {
+            xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'subsystem == "com.kurob.ipaddisplay"' | tail -40
+            exit 1
+          }
       - name: Uji halaman pemasangan
         if: ${{ !cancelled() && env.UDID != '' }}
         run: |

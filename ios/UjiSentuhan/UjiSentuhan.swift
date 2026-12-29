@@ -34,8 +34,9 @@ final class UjiSentuhan: XCTestCase {
             point(0.6, 0.6).tap()
             sleep(3)
         }
-        point(0.4, 0.4).press(forDuration: 3)
-        sleep(1)
+        // Lebih lama, karena memindahkan app di mesin yang sibuk butuh beberapa detik.
+        point(0.4, 0.4).press(forDuration: 8)
+        sleep(8)
     }
 
     /// Menyalakan Wi-Fi, melihat kode pemasangan, lalu mematikannya lagi.
@@ -45,10 +46,12 @@ final class UjiSentuhan: XCTestCase {
         app.launch()
         let wifi = app.switches["Sambungan Wi-Fi"].firstMatch
         XCTAssertTrue(wifi.waitForExistence(timeout: 30))
-        XCTAssertFalse(app.buttons["Pasangkan laptop"].exists)
         let knob = wifi.switches.firstMatch.exists ? wifi.switches.firstMatch : wifi
-        knob.tap()
         let pair = app.buttons["Pasangkan laptop"].firstMatch
+        // Uji sebelumnya mungkin meninggalkannya menyala.
+        if pair.exists { knob.tap() }
+        XCTAssertTrue(pair.waitForNonExistence(timeout: 10))
+        knob.tap()
         XCTAssertTrue(pair.waitForExistence(timeout: 10))
         pair.tap()
         let six = NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")
