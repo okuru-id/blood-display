@@ -153,6 +153,8 @@ final class StreamModel: ObservableObject {
             screen.becomeFirstResponder()
             givingUp?.cancel()
             isInterrupted = false
+            // Halaman utama tertutup layar laptop, jadi kodenya tidak boleh terus berlaku.
+            closePairing()
             state = .playing(width: width, height: height)
             UIApplication.shared.isIdleTimerDisabled = true
         case let .stopped(why):

@@ -28,8 +28,8 @@ time.sleep(1)
 test = subprocess.Popen(sys.argv[2:], stdout=open("/tmp/ujisentuhan.log", "w"), stderr=subprocess.STDOUT)
 laptop = Laptop(180)
 assert laptop.wait("hello", 20)
-# UjiSentuhan lebih dulu melihat halaman utama dan memeriksa halaman pemasangan.
-time.sleep(25)
+# UjiSentuhan lebih dulu melihat halaman utama.
+time.sleep(8)
 frames, playing = pictures("tegak"), True
 
 
