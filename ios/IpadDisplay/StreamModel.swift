@@ -13,6 +13,8 @@ final class StreamModel: ObservableObject {
 
     @Published private(set) var state = State.starting
     @Published private(set) var report: StreamStats.Report?
+    /// Sambungan baru saja putus, dan gambar terakhir masih ditahan.
+    @Published private(set) var isInterrupted = false
 
     let screen: ScreenView
 
@@ -24,6 +26,11 @@ final class StreamModel: ObservableObject {
     private var panel: LaptopServer.Panel?
     private var active = false
     private var resize: Task<Void, Never>?
+    private var givingUp: Task<Void, Never>?
+
+    /// Laptop mencoba lagi dalam sepersekian detik. Selama ini halaman utama tidak ditampilkan, supaya
+    /// putus sebentar tidak terlihat seperti app yang tertutup.
+    private static let patience = Duration.seconds(4)
 
     init(log: AppLog) {
         self.log = log
@@ -107,12 +114,15 @@ final class StreamModel: ObservableObject {
             input.features = features
             screen.input = input
             screen.becomeFirstResponder()
+            givingUp?.cancel()
+            isInterrupted = false
             state = .playing(width: width, height: height)
             UIApplication.shared.isIdleTimerDisabled = true
         case let .stopped(why):
             log.add("sambungan selesai: \(why)")
-            if active { state = .waiting }
-            finishPlaying()
+            // Sesudah app ke belakang layar, semuanya sudah dibereskan.
+            guard active, isPlaying else { return }
+            holdLastPicture()
         case let .note(text):
             log.add(text)
         case let .report(report):
@@ -120,7 +130,22 @@ final class StreamModel: ObservableObject {
         }
     }
 
+    private func holdLastPicture() {
+        isInterrupted = true
+        input.reset()
+        screen.input = nil
+        givingUp?.cancel()
+        givingUp = Task { [weak self] in
+            try? await Task.sleep(for: Self.patience)
+            guard !Task.isCancelled, let self else { return }
+            self.state = .waiting
+            self.finishPlaying()
+        }
+    }
+
     private func finishPlaying() {
+        givingUp?.cancel()
+        isInterrupted = false
         UIApplication.shared.isIdleTimerDisabled = false
         report = nil
         input.reset()

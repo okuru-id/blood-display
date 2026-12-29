@@ -16,6 +16,8 @@ final class LaptopConnection {
     /// Hanya disentuh di antrean `writer`.
     private var open = true
     private var timer: DispatchSourceTimer?
+    /// Kenapa pembacaan berhenti. Hanya disentuh di utas pembaca.
+    private var ending = ""
 
     init(descriptor: Int32) {
         self.descriptor = descriptor
@@ -77,7 +79,7 @@ final class LaptopConnection {
     }
 
     private func readLoop() {
-        var why = "laptop menutup sambungan"
+        var why = ""
         while true {
             guard let head = read(4) else { break }
             let length = head.reduce(0) { $0 << 8 | Int($1) }
@@ -88,6 +90,7 @@ final class LaptopConnection {
             guard let payload = read(length) else { break }
             autoreleasepool { onMessage?(self, Wire.parse(payload)) }
         }
+        if why.isEmpty { why = ending }
         writer.sync {
             open = false
             timer?.cancel()
@@ -105,7 +108,15 @@ final class LaptopConnection {
             while got < count {
                 let n = recv(descriptor, base + got, count - got, 0)
                 if n < 0 && errno == EINTR { continue }
-                if n <= 0 { return false }
+                if n == 0 {
+                    ending = "laptop menutup sambungan, atau kabelnya terlepas"
+                    return false
+                }
+                if n < 0 {
+                    let code = errno
+                    ending = code == EAGAIN ? "laptop diam selama 8 detik" : "sambungan rusak: \(String(cString: strerror(code)))"
+                    return false
+                }
                 got += n
             }
             return true

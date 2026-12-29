@@ -41,6 +41,8 @@ jobs:
           mkdir -p dist/Payload
           cp -R "$products/IpadDisplay.app" dist/Payload/
           plutil -p dist/Payload/IpadDisplay.app/Info.plist
+          plutil -extract CFBundleIcons xml1 -o /dev/null dist/Payload/IpadDisplay.app/Info.plist
+          test -f dist/Payload/IpadDisplay.app/Assets.car
           (cd dist && zip -qry IpadDisplay.ipa Payload && rm -r Payload)
           cp -R "$products/IpadDisplay.app.dSYM" dist/
           (cd dist && shasum -a 256 IpadDisplay.ipa | tee SHA256SUMS.txt)
