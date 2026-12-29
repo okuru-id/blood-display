@@ -1,0 +1,25 @@
+{"at": 7.5, "type": "key", "usage": 4, "down": true}
+{"at": 7.55, "type": "key", "usage": 4, "down": true}
+{"at": 7.6, "type": "key", "usage": 4, "down": false}
+{"at": 7.7, "type": "key", "usage": 225, "down": true}
+{"at": 7.75, "type": "key", "usage": 5, "down": true}
+{"at": 7.8, "type": "key", "usage": 5, "down": false}
+{"at": 7.85, "type": "key", "usage": 225, "down": false}
+{"at": 7.9, "type": "key", "usage": 9999, "down": true}
+{"at": 8.5, "type": "touches", "points": [{"id": 0, "phase": "down", "x": 0.4, "y": 0.5}, {"id": 1, "phase": "down", "x": 0.5, "y": 0.5}]}
+{"at": 8.6, "type": "touches", "points": [{"id": 0, "phase": "move", "x": 0.35, "y": 0.5}, {"id": 1, "phase": "move", "x": 0.55, "y": 0.5}]}
+{"at": 8.7, "type": "touches", "points": [{"id": 0, "phase": "move", "x": 0.3, "y": 0.5}, {"id": 1, "phase": "move", "x": 0.6, "y": 0.5}]}
+{"at": 8.8, "type": "touches", "points": [{"id": 0, "phase": "up", "x": 0.3, "y": 0.5}, {"id": 1, "phase": "up", "x": 0.6, "y": 0.5}]}
+{"at": 9.1, "type": "touches", "points": [{"id": 0, "phase": "down", "x": 0.2, "y": 0.6}]}
+{"at": 9.12, "type": "touches", "points": [{"id": 0, "phase": "down", "x": 0.2, "y": 0.6}, {"id": 40, "phase": "down", "x": 0.2, "y": 0.6}, {"id": 3, "phase": "up"}]}
+{"at": 9.2, "type": "touches", "cancel": true}
+{"at": 9.3, "type": "touch", "phase": "moved", "x": 0.6, "y": 0.7}
+{"at": 9.6, "type": "click", "button": "right", "x": 0.7, "y": 0.7}
+{"at": 9.8, "type": "scroll", "dx": 0, "dy": -60}
+{"at": 9.82, "type": "scroll", "dx": 0, "dy": -60}
+{"at": 9.85, "type": "scroll", "dx": 0, "dy": 0, "phase": "ended"}
+{"at": 10.1, "type": "pencil", "phase": "down", "x": 0.5, "y": 0.8, "pressure": 0.4, "altitude": 1.0, "azimuth": 0.3}
+{"at": 10.15, "type": "pencil", "phase": "move", "x": 0.55, "y": 0.8, "pressure": 0.9, "altitude": 1.0, "azimuth": 0.3}
+{"at": 10.2, "type": "pencil", "phase": "up", "x": 0.55, "y": 0.8, "pressure": 0, "altitude": 1.0, "azimuth": 0.3}
+{"at": 10.5, "type": "touch", "phase": "began", "x": 0.5, "y": 0.9}
+{"at": 10.6, "type": "touch", "phase": "ended", "x": 0.5, "y": 0.9}

@@ -1,0 +1,148 @@
+/// Fingers, keys and buttons from the iPad, and what is still held down.
+///
+/// GNOME Shell 50 ends the whole desktop when a finger goes down that is down already
+/// (an assertion in Mutter's seat), so nothing the iPad sends may get there unchecked.
+namespace ipad_display
+
+/// One finger that changed.
+@derive(std.Eq, std.Show)
+pub struct Finger { pub id: u64, pub phase: str, pub x: f64, pub y: f64 }
+
+/// More than ten fingers are nobody's.
+const FINGERS: u64 = 10
+
+const BTN_RIGHT: i32 = 273
+
+/// What the iPad holds down on the laptop.
+pub struct Held {
+    fingers: Vec<bool>
+    /// Kernel key codes.
+    keys: Vec<u32>
+}
+
+pub fn Held.new() -> Held { Held { fingers: Vec.filled<bool>(FINGERS, false), keys: [] } }
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Step { Skip, Down, Move, Up }
+
+/// What to do about a finger's message, given what is down.
+pub fn Held.finger(mut h: Held, id: u64, phase: str) -> Step {
+    if id >= FINGERS { return .Skip }
+    let was = h.fingers[id]
+    match phase {
+        "down" => {
+            h.fingers[id] = true
+            if was { .Move } else { .Down }
+        }
+        "move" => if was { .Move } else { .Skip },
+        "up" => {
+            h.fingers[id] = false
+            if was { .Up } else { .Skip }
+        }
+        _ => .Skip,
+    }
+}
+
+/// Whether this key message changes anything. GNOME repeats a held key itself.
+pub fn Held.key(mut h: Held, code: u32, down: bool) -> bool {
+    let at = h.keys.len()
+    for i in 0..h.keys.len() { if h.keys[i] == code { at = i } }
+    let was = at < h.keys.len()
+    if was == down { return false }
+    if down { h.keys.push(code) } else { let _ = h.keys.remove(at) ?? 0 }
+    true
+}
+
+/// USB keyboard usages 0 to 164 as kernel key codes, the way Linux itself reads a keyboard; 0 = not taken.
+/// The power key (102) is left out on purpose.
+const CODES: [u8; 165] = [
+    0, 0, 0, 0, 30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38,
+    50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44, 2, 3,
+    4, 5, 6, 7, 8, 9, 10, 11, 28, 1, 14, 15, 57, 12, 13, 26,
+    27, 43, 43, 39, 40, 41, 51, 52, 53, 58, 59, 60, 61, 62, 63, 64,
+    65, 66, 67, 68, 87, 88, 99, 70, 119, 110, 102, 104, 111, 107, 109, 106,
+    105, 108, 103, 69, 98, 55, 74, 78, 96, 79, 80, 81, 75, 76, 77, 71,
+    72, 73, 82, 83, 86, 127, 0, 117, 183, 184, 185, 186, 187, 188, 189, 190,
+    191, 192, 193, 194, 134, 138, 130, 132, 128, 129, 131, 137, 133, 135, 136, 113,
+    115, 114, 0, 0, 0, 121, 0, 89, 93, 124, 92, 94, 95, 0, 0, 0,
+    122, 123, 90, 91, 85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0,
+]
+
+/// Left and right Ctrl, Shift, Alt and Command.
+const MODIFIERS: [u8; 8] = [29, 42, 56, 125, 97, 54, 100, 126]
+
+pub fn key_code(usage: u64) -> u32 {
+    if usage < 165 { CODES[usage].to_u32() } else if usage >= 224 && usage < 232 { MODIFIERS[usage - 224].to_u32() } else { 0 }
+}
+
+priv fn Screen.finger(s: Screen, mut bus: Bus, member: str, id: u64, x: f64, y: f64) needs { Posix } {
+    let w = Wr.new()
+    w.string(s.stream)
+    w.u32(id.to_u32())
+    w.f64(clamp01(x) * s.layout_w)
+    w.f64(clamp01(y) * s.layout_h)
+    let _ = bus.send(RD, s.session, RD_SESSION, member, "sudd", w, false)
+}
+
+priv fn Screen.lift(s: Screen, mut bus: Bus, id: u64) needs { Posix } {
+    let w = Wr.new()
+    w.u32(id.to_u32())
+    let _ = bus.send(RD, s.session, RD_SESSION, "NotifyTouchUp", "u", w, false)
+}
+
+/// Makes GNOME's virtual touchscreen before the first finger. Apps learn of a touchscreen only when it
+/// appears, so the first touch would be lost on a laptop without one. The screen shows no picture yet, so
+/// GNOME drops the touch itself; it is lifted all the same.
+pub fn Screen.wake_touch(s: Screen, mut bus: Bus) needs { Posix } {
+    s.finger(mut bus, "NotifyTouchDown", 0, 0.5, 0.5)
+    s.lift(mut bus, 0)
+}
+
+/// Passes fingers on, as those of a touchscreen.
+pub fn Screen.touches(mut s: Screen, mut bus: Bus, list: Vec<Finger>) needs { Posix } {
+    for f in list {
+        match s.held.finger(f.id, f.phase) {
+            .Down => s.finger(mut bus, "NotifyTouchDown", f.id, f.x, f.y),
+            .Move => s.finger(mut bus, "NotifyTouchMotion", f.id, f.x, f.y),
+            .Up => s.lift(mut bus, f.id),
+            .Skip => {}
+        }
+    }
+}
+
+pub fn Screen.lift_all(mut s: Screen, mut bus: Bus) needs { Posix } {
+    for id in 0..FINGERS { if s.held.finger(id, "up") == .Up { s.lift(mut bus, id) } }
+}
+
+priv fn Screen.send_key(s: Screen, mut bus: Bus, code: u32, down: bool) needs { Posix } {
+    let w = Wr.new()
+    w.u32(code)
+    w.boolean(down)
+    let _ = bus.send(RD, s.session, RD_SESSION, "NotifyKeyboardKeycode", "ub", w, false)
+}
+
+/// A key of the iPad's keyboard, by its USB usage. The laptop's layout decides the letter.
+pub fn Screen.key(mut s: Screen, mut bus: Bus, usage: u64, down: bool) needs { Posix } {
+    let code = key_code(usage)
+    if code != 0 && s.held.key(code, down) { s.send_key(mut bus, code, down) }
+}
+
+/// A click of the right button.
+pub fn Screen.right_click(s: Screen, mut bus: Bus, x: f64, y: f64) needs { Posix } {
+    s.point(mut bus, x, y)
+    for down in [true, false] {
+        let w = Wr.new()
+        w.i32(BTN_RIGHT)
+        w.boolean(down)
+        let _ = bus.send(RD, s.session, RD_SESSION, "NotifyPointerButton", "ib", w, false)
+    }
+}
+
+/// Lets go of everything the iPad holds: button, fingers and keys.
+pub fn Screen.let_go(mut s: Screen, mut bus: Bus) needs { Posix } {
+    s.press(mut bus, false)
+    s.lift_all(mut bus)
+    let keys = s.held.keys.clone()
+    for code in keys { if s.held.key(code, false) { s.send_key(mut bus, code, false) } }
+}

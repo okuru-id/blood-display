@@ -30,6 +30,8 @@ pub struct Options {
     pub verbose: bool = false
     /// Where the screen goes: auto (GNOME decides), left or right of the others.
     pub position: str = "auto"
+    /// What fingers on the iPad are: `touch` for a touchscreen's, or `mouse`.
+    pub fingers: str = "touch"
     /// Report what happens as JSON lines on standard output, for the window (gui/).
     pub events: bool = false
     /// Stop after this many seconds; 0 = never.
@@ -129,10 +131,10 @@ pub fn await_hello(mut link: Pipe) -> Hello needs { Posix } fails { Trouble } {
             if parse_message(d) is .Hello(h) { return h.clone() }
         }
         if wait_fd(link.fd, POLLIN, 250) && !link.fill() {
-            fail Trouble.new("the iPad closed the connection before saying hello: open the OpenDisplay app and keep it on screen")
+            fail Trouble.new("the iPad closed the connection before saying hello: open iPad Display on it and keep it on screen")
         }
     }
-    fail Trouble.new("the iPad did not say hello within 6 s: open the OpenDisplay app and keep it on screen")
+    fail Trouble.new("the iPad did not say hello within 6 s: open iPad Display on it and keep it on screen")
 }
 
 /// Opens the encoder asked for, or the best one that works.
@@ -167,7 +169,7 @@ pub fn choose_encoder(o: Options, h: Hello, w: u32, t: u32, fps: u32, bps: u64, 
 /// Runs the virtual screen until the iPad leaves, turns, or the time is up. A connection that breaks is
 /// made again behind the same screen, so windows stay where they are.
 pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u64) -> Outcome
-    needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { Trouble }
+    needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { Trouble }
 {
     let fps = std.num.max(std.num.min(o.fps, std.num.max(h.max_fps, 1)), 1)
     let size = stream_size(h, o.size, fps)
@@ -191,6 +193,7 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
     let bus = Bus.open(address)?
     let mode: u32 = if o.cursor_in_video { 1 } else { 2 }
     let screen = Screen.create(mut bus, ScreenOptions { width: w, height: t, hz, scale, cursor_mode: mode })?
+    if o.fingers == "touch" { screen.wake_touch(mut bus) }
     let pw = Pw.open(screen.node, w, t, hz, if o.capture == "memory" { 0 } else { 1 })
     if pw == 0 {
         bus.pipe.close()
@@ -200,13 +203,17 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
     let r = try {
         let end = Outcome.Done
         while true {
-            put_json(mut link.out, "{\"type\":\"welcome\",\"pv\":3,\"min\":1}")
+            put_json(mut link.out, welcome(o.fingers))
             put_json(mut link.out, "{\"type\":\"streamConfig\",\"codec\":\"$codec\",\"width\":$w,\"height\":$t,\"framesPerSecond\":$fps}")
+            Stop.catch_them(1)
             let one = if link.flush() {
                 stream_loop(mut link, mut bus, mut screen, mut enc, pw, o, said, w, t, fps, stop_at)?
             } else {
                 Outcome.Lost("the iPad closed the connection")
             }
+            // Nobody is there any more to let go of what was held.
+            screen.let_go(mut bus)
+            Stop.catch_them(0)
             let why = match one {
                 .Lost(why) => why.clone(),
                 .Cable => "the cable is plugged in, moving to it",
@@ -216,8 +223,10 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
                 }
             }
             say("connection: $why; the screen stays for 10 s")
-            let _ = tell(o, state_event("reconnecting", why))
+            let heard = tell(o, state_event("reconnecting", why))
             link.close()
+            // The window is gone: nobody waits for the iPad to come back.
+            if !heard { break }
             let again = redial(o)
             match move again {
                 .None => {
@@ -283,7 +292,7 @@ priv fn send_cursor(mut link: Pipe, mut path: CursorPath, pw: u64, ev: u32, w: u
 priv fn stream_loop(
     mut link: Pipe, mut bus: Bus, mut screen: Screen, mut enc: Encoder, pw: u64, o: Options, h: Hello,
     w: u32, t: u32, fps: u32, stop_at: u64,
-) -> Outcome needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+) -> Outcome needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
     let start = std.perf.now_ns()
     let radio = !link.peer.is_empty()
     let tm = Timings.new(start)
@@ -355,6 +364,7 @@ priv fn stream_loop(
             100
         }
         let _ = Posix.poll(mut fds, nap) ?? 0
+        if Stop.asked() != 0 { return .Done }
         let now = std.perf.now_ns()
 
         // The cursor first: it is tiny, and it is what the hand feels.
@@ -388,10 +398,11 @@ priv fn stream_loop(
             while take_frame(mut link.inb)? is .Some(d) {
                 match parse_message(d) {
                     .Hello(n) => {
+                        screen.let_go(mut bus)
                         let s = stream_size(n, o.size, fps)
                         if s.0 != w || s.1 != t { return .Resized(n.clone()) }
                         if radio { path.offer(link.peer, n.cursor_port) }
-                        put_json(mut link.out, "{\"type\":\"welcome\",\"pv\":3,\"min\":1}")
+                        put_json(mut link.out, welcome(o.fingers))
                     }
                     .Ping(echo) => put_json(mut link.out, "{\"type\":\"pong\",\"t\":$echo,\"mt\":${fixed(wall_ms(), 3)}}"),
                     .Touch { phase, x, y } => {
@@ -399,7 +410,11 @@ priv fn stream_loop(
                         if phase == "began" { screen.press(mut bus, true) }
                         if phase == "ended" || phase == "cancelled" { screen.press(mut bus, false) }
                     }
-                    .Scroll { dx, dy } => screen.scroll(mut bus, dx, dy),
+                    .Scroll { dx, dy, ended } => screen.scroll(mut bus, dx, dy, ended),
+                    .Touches(list) => screen.touches(mut bus, list),
+                    .NoTouch => screen.lift_all(mut bus),
+                    .RightClick { x, y } => screen.right_click(mut bus, x, y),
+                    .Key { usage, down } => screen.key(mut bus, usage, down),
                     .KeyFrame => want_key = true,
                     .CursorAck => path.confirm(),
                     .Stats(s) => {

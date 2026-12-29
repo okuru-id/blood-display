@@ -193,3 +193,29 @@ test "the iPad goes to the side asked for" {
 test "text for the window is valid JSON" {
     assert quoted("a \"b\" \\ \n") == "\"a \\\"b\\\" \\\\  \""
 }
+
+test "a finger never goes down twice" {
+    let h = Held.new()
+    assert h.finger(0, "move") == .Skip && h.finger(0, "up") == .Skip
+    assert h.finger(0, "down") == .Down && h.finger(0, "down") == .Move && h.finger(1, "down") == .Down
+    assert h.finger(0, "up") == .Up && h.finger(0, "up") == .Skip && h.finger(0, "down") == .Down
+    assert h.finger(10, "down") == .Skip && h.finger(65536, "up") == .Skip && h.finger(1, "wiggle") == .Skip
+}
+
+test "keys are pressed and released once" {
+    let h = Held.new()
+    assert h.key(30, true) && !h.key(30, true) && h.key(42, true) && h.key(30, false) && !h.key(30, false) && h.key(42, false)
+    assert key_code(4) == 30 && key_code(40) == 28 && key_code(80) == 105 && key_code(227) == 125 && key_code(231) == 126
+    assert key_code(102) == 0 && key_code(165) == 0 && key_code(232) == 0 && key_code(65536) == 0
+}
+
+test "input messages" {
+    let two = parse_message("{\"type\":\"touches\",\"points\":[{\"id\":0,\"phase\":\"down\",\"x\":0.4,\"y\":0.5},{\"id\":-1,\"phase\":\"up\"}]}")
+    assert two == .Touches([Finger { id: 0, phase: "down", x: 0.4, y: 0.5 }, Finger { id: 65536, phase: "up", x: 0.0, y: 0.0 }])
+    assert parse_message("{\"type\":\"touches\",\"cancel\":true}") == .NoTouch && parse_message("{\"type\":\"touches\"}") == .Touches([])
+    assert parse_message("{\"type\":\"key\",\"usage\":4,\"down\":true}") == .Key { usage: 4, down: true }
+    assert parse_message("{\"type\":\"key\",\"usage\":\"x\"}") == .Key { usage: 0, down: false }
+    assert parse_message("{\"type\":\"click\",\"button\":\"right\",\"x\":0.5,\"y\":1}") == .RightClick { x: 0.5, y: 1.0 }
+    assert parse_message("{\"type\":\"scroll\",\"dx\":0,\"dy\":0,\"phase\":\"ended\"}") == .Scroll { dx: 0.0, dy: 0.0, ended: true }
+    assert welcome("touch").contains("[\"multitouch\",\"rightClick\",\"keys\"]") && welcome("mouse").contains("[\"rightClick\",\"keys\"]")
+}

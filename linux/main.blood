@@ -1,9 +1,11 @@
-/// `ipad-display`: an iPad as a second screen for GNOME, through the OpenDisplay app.
+/// `ipad-display`: an iPad as a second screen for GNOME, with the app iPad Display on the iPad.
 ///
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display
 
-const USAGE: str = "ipad-display 0.5.1: use an iPad with the OpenDisplay app as a second GNOME screen
+const USAGE: str = "ipad-display 0.6.0: use an iPad as a second GNOME screen
+
+The iPad runs our app iPad Display, over the cable. Over Wi-Fi it needs the app OpenDisplay for now.
 
   ipad-display doctor           check this computer, change nothing
   ipad-display list             show the iPads on the cable and on the network
@@ -17,6 +19,7 @@ options for run:
   --fps N             pictures per second (60)
   --refresh N         how often GNOME may redraw the screen (twice --fps)
   --position SIDE     left or right of the other screens (auto: GNOME decides)
+  --fingers HOW       touch: like a touchscreen; mouse: one finger drags, two scroll (touch)
   --mbps N            highest video rate (40)
   --size F            picture size as a share of the panel, 0.25 to 1 (1)
   --scale F           desktop scale (2 on a Retina iPad)
@@ -55,6 +58,10 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
             "--position" => {
                 if v != "auto" && v != "left" && v != "right" { fail Trouble.new("--position takes auto, left or right, not '$v'") }
                 o.position = move v
+            }
+            "--fingers" => {
+                if v != "touch" && v != "mouse" { fail Trouble.new("--fingers takes touch or mouse, not '$v'") }
+                o.fingers = move v
             }
             "--burst" => o.burst = share(a, v, 1.0, 60.0)?,
             "--usbmuxd" => o.usbmuxd = move v,
@@ -100,7 +107,7 @@ pub fn host_port(s: str) -> (str, u16) {
 
 priv fn dial(ip: str, port: u16) -> Pipe needs { Posix } fails { Trouble } {
     open_tcp(ip, port, 4000) catch {
-        e => { fail Trouble.new("cannot reach the iPad at $ip: ${e.message()}. Is the OpenDisplay app open, and is the iPad on the same network?") }
+        e => { fail Trouble.new("cannot reach the iPad at $ip: ${e.message()}. Is the app OpenDisplay open, and is the iPad on the same network?") }
     }
 }
 
@@ -132,7 +139,7 @@ pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, st
     let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(if cable.is_empty() { e.what } else { "$cable; and ${e.what}" }) } }
     let .Some(pad) = pick_pad(pads, o.ipad) else {
         let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
-        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open the OpenDisplay app, use the same Wi-Fi, or give the address with --host")
+        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open iPad Display and use the cable; for Wi-Fi, open OpenDisplay on the same network, or give the address with --host")
     }
     if !quiet { say("connecting to ${pad.name} (${pad.ip}) over the network${if pads.len() > 1 { "; choose another of the ${pads.len()} with --ipad" } else { "" }}") }
     let p = dial(pad.ip, pad.port)?
@@ -150,7 +157,7 @@ pub fn greet(o: Options, quiet: bool) -> (Pipe, Hello) needs { Posix, std.sys.St
 }
 
 /// Sessions one after another until the time is up or something here is broken.
-priv fn run(move o: Options) needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Trouble } {
+priv fn run(move o: Options) needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Trouble } {
     let stop_at = if o.seconds > 0 { std.perf.now_ns() + o.seconds * 1_000_000_000 } else { 0 }
     let address = bus_address()
     let told = ""
@@ -188,6 +195,7 @@ priv fn run(move o: Options) needs { Posix, Pw, Av, AvField, std.sys.Stdio, std.
                     }
                 }
                 p.close()
+                if Stop.asked() != 0 { return }
                 say("session over: $why")
                 if !tell(o, state_event("ended", why)) { return }
                 std.sys.Clock.sleep(std.time.millis(500))
@@ -201,7 +209,7 @@ priv fn mark(ok: bool, what: str, detail: str) needs { std.sys.Stdio } {
 }
 
 /// Checks each part on its own and says what is missing.
-priv fn doctor(o: Options) -> u8 needs { Posix, Pw, Av, AvField, AvTest, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } {
     let good = true
     let bus = try Bus.open(bus_address())
     match move bus {
@@ -250,7 +258,7 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Pw, Av, AvField, AvTest, std.sys
     match move found {
         .Err(e) => say("--   network: ${e.what}"),
         .Ok(pads) => {
-            if pads.len() == 0 { say("--   network: no iPad with the OpenDisplay app answered") }
+            if pads.len() == 0 { say("--   network: no iPad answered (Wi-Fi needs the app OpenDisplay for now)") }
             for pad in pads {
                 let r = try {
                     let p = dial(pad.ip, pad.port)?
@@ -270,7 +278,7 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Pw, Av, AvField, AvTest, std.sys
     }
     if !reached {
         good = false
-        mark(false, "iPad", "open the OpenDisplay app on it, then use a cable or the same Wi-Fi")
+        mark(false, "iPad", "open iPad Display on it and use the cable, or OpenDisplay and the same Wi-Fi")
     }
     say(if good { "ready: start it with 'ipad-display run'" } else { "not ready: see the FAIL lines above" })
     if good { 0 } else { 1 }
@@ -299,7 +307,7 @@ priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, st
         n += 1
         let _ = std.sys.Stdio.write_out_or_broken_pipe("network  ${p.ip}  ${p.name}\n") ?? false
     }
-    if n == 0 { say("no iPad found: open the OpenDisplay app on it, then use a cable or the same Wi-Fi") }
+    if n == 0 { say("no iPad found: open iPad Display on it and use the cable, or OpenDisplay and the same Wi-Fi") }
     if n == 0 { 1 } else { 0 }
 }
 
@@ -337,7 +345,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock, std.sys.F
     let verb = if args.len() > 0 { args[0].clone() } else { "" }
     let rest: Vec<str> = []
     for i in 1..args.len() { rest.push(args[i].clone()) }
-    provide { Posix, Pw, Av, AvField, AvTest } {
+    provide { Posix, Stop, Pw, Av, AvField, AvTest } {
         try {
             match verb {
                 "run" => {

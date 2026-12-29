@@ -152,6 +152,8 @@ pub enum Phase { Idle, Trying, Live }
 @derive(Copy, std.Eq, std.Show)
 pub struct Choice {
     pub side: u32 = 0, pub quality: u32 = 0, pub room: u32 = 1
+    /// Fingers on the extra screen: 0 as on a touchscreen, 1 as a mouse.
+    pub fingers: u32 = 0
     pub edge: u32 = 0, pub hold: u32 = 0
     /// The pointer's speed on the iPad, as a place in `PACES`.
     pub pace: u32 = 4
@@ -165,7 +167,7 @@ pub fn choice_words(ch: Choice) -> Vec<str> {
     // On a Retina iPad 2 is the normal size of things; a smaller picture needs less to look the same.
     let normal = match ch.room { 0 => 1.5, 1 => 2.0, _ => 2.5 }
     let scale = std.num.max((normal * size * 4.0 + 0.5).to_u32(), 4).to_f64() / 4.0
-    ["--position", side, "--size", std.text.fmt_f64_fixed(size, 2), "--mbps", mbps, "--scale", std.text.fmt_f64_fixed(scale, 2)]
+    ["--position", side, "--size", std.text.fmt_f64_fixed(size, 2), "--mbps", mbps, "--scale", std.text.fmt_f64_fixed(scale, 2), "--fingers", if ch.fingers == 1 { "mouse" } else { "touch" }]
 }
 
 /// The words that choose this iPad. `cable` tells whether one is on the cable too.
@@ -174,18 +176,19 @@ pub fn pad_words(p: Pad, cable: bool) -> Vec<str> {
     if p.way == "usb" { [] } else if cable { ["--wifi", "--ipad", p.name.clone()] } else { ["--ipad", p.name.clone()] }
 }
 
-pub fn save_choice(ch: Choice) -> str { "side=${ch.side}\nquality=${ch.quality}\nroom=${ch.room}\nedge=${ch.edge}\nhold=${ch.hold}\npace=${ch.pace}\n" }
+pub fn save_choice(ch: Choice) -> str { "side=${ch.side}\nquality=${ch.quality}\nroom=${ch.room}\nfingers=${ch.fingers}\nedge=${ch.edge}\nhold=${ch.hold}\npace=${ch.pace}\n" }
 
 pub fn load_choice(text: str) -> Choice {
     let ch = Choice {}
     for line in text.split("\n") {
         let cut = line.find("=") catch { NotFound { .. } => { continue } }
         let n = std.num.parse_u64(line[cut + 1..].trim()) ?? 99
-        if n > (if line.starts_with("edge") { 3 } else if line.starts_with("hold") { 1 } else if line.starts_with("pace") { 8 } else { 2 }) { continue }
+        if n > (if line.starts_with("edge") { 3 } else if line.starts_with("hold") || line.starts_with("fingers") { 1 } else if line.starts_with("pace") { 8 } else { 2 }) { continue }
         match line[..cut] {
             "side" => ch.side = n.to_u32(),
             "quality" => ch.quality = n.to_u32(),
             "room" => ch.room = n.to_u32(),
+            "fingers" => ch.fingers = n.to_u32(),
             "edge" => ch.edge = n.to_u32(),
             "hold" => ch.hold = n.to_u32(),
             // 0.5.0 stored "speed", which meant twice to four times as much.
@@ -212,13 +215,13 @@ pub fn read_pads(line: str) -> Option<Vec<Pad>> {
 
 /// The command's English reasons in words for the window.
 pub fn reason(why: str) -> str {
-    if why.contains("app is not open") || why.contains("open the OpenDisplay app and keep") { return "Buka app OpenDisplay di iPad." }
+    if why.contains("is not open on it") || why.contains("on it and keep it on screen") { return "Buka app iPad Display di iPad." }
     if why.contains("tap Trust") { return "Buka kunci iPad, lalu ketuk Percayai." }
     if why.contains("usbmuxd is running but does not answer") { return "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi." }
     if why.contains("sleeping") { return "iPad terkunci. Buka kuncinya untuk melanjutkan." }
-    if why.contains("closing") || why.contains("closed the connection") { return "App OpenDisplay di iPad ditutup." }
+    if why.contains("closing") || why.contains("closed the connection") { return "App di iPad ditutup." }
     if why.contains("moving to it") { return "Pindah ke kabel." }
-    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka app OpenDisplay, dan pakai Wi-Fi yang sama." }
+    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka iPad Display dan colok kabel. Lewat Wi-Fi, buka OpenDisplay di jaringan yang sama." }
     if why.contains("not on a network") { return "Laptop tidak tersambung ke jaringan." }
     if why.contains("silent for") { return "iPad berhenti menjawab." }
     if why.contains("no encoder works") { return "Encoder video tidak bisa dipakai. Jalankan ipad-display doctor di terminal." }
@@ -245,7 +248,7 @@ pub struct Ui {
     title: u64, subtitle: u64, spinner: u64, main: u64
     pads: u64, rows: Vec<u64>
     stats: u64, fps: u64, delay: u64, mbps: u64
-    side: u64, quality: u64, room: u64
+    side: u64, quality: u64, room: u64, fingers: u64
 }
 
 pub struct App {
@@ -372,6 +375,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     let side = combo(settings, "Posisi layar", "", "Di kanan laptop\nDi kiri laptop\nAtur sendiri", ch.side)
     let quality = combo(settings, "Kualitas", "", "Tajam\nSeimbang\nHemat", ch.quality)
     let room = combo(settings, "Ukuran tampilan", "", "Lebih luas\nNormal\nLebih besar", ch.room)
+    let fingers = combo(settings, "Jari di iPad", "", "Layar sentuh\nSeperti mouse", ch.fingers)
     Gtk.append(page, settings)
 
     let clamp = Gtk.clamp()
@@ -389,7 +393,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     Gtk.window_content(window, view)
     Ui {
         window, overlay, switch, screen: page, control, title, subtitle, spinner, main, pads, rows: [],
-        stats, fps: fps.1, delay: delay.1, mbps: mbps.1, side, quality, room,
+        stats, fps: fps.1, delay: delay.1, mbps: mbps.1, side, quality, room, fingers,
     }
 }
 
@@ -418,7 +422,7 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     if a.list.len() == 0 {
         let r = Gtk.row()
         Gtk.row_title(r, c(if a.listed { "Belum ada iPad" } else { "Mencari iPad…" }))
-        Gtk.row_subtitle(r, c("Buka app OpenDisplay di iPad, lalu colok kabel atau pakai Wi-Fi yang sama."))
+        Gtk.row_subtitle(r, c("Buka app iPad Display di iPad, lalu colok kabel. Lewat Wi‑Fi, sementara pakai OpenDisplay."))
         let s = Gtk.spinner()
         Gtk.request(s, 18, 18)
         Gtk.row_prefix(r, s)
@@ -567,12 +571,12 @@ pub fn App.stop(mut a: App) needs { Gtk, Gui } {
 priv fn App.chosen(mut a: App) needs { Gtk, Gui, std.sys.Fs } {
     let k = a.ui.control
     let ch = Choice {
-        side: Gtk.combo_get(a.ui.side), quality: Gtk.combo_get(a.ui.quality), room: Gtk.combo_get(a.ui.room),
+        side: Gtk.combo_get(a.ui.side), quality: Gtk.combo_get(a.ui.quality), room: Gtk.combo_get(a.ui.room), fingers: Gtk.combo_get(a.ui.fingers),
         edge: Gtk.combo_get(k.edge), hold: Gtk.combo_get(k.hold), pace: Gui.slider_at(k.pace),
     }
     if ch == a.choice { return }
     let was = a.choice
-    let screen = ch.side != was.side || ch.quality != was.quality || ch.room != was.room
+    let screen = ch.side != was.side || ch.quality != was.quality || ch.room != was.room || ch.fingers != was.fingers
     a.choice = ch
     std.sys.Fs.create_dir(a.config[..a.config.rfind("/") ?? 0]) catch { _ => {} }
     std.sys.Fs.write_atomic(a.config, std.bytes.of_str(save_choice(ch))) catch { _ => {} }

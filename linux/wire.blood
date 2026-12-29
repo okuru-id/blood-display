@@ -26,7 +26,13 @@ pub enum FromPad {
     /// The number to echo, as it was written.
     Ping(str),
     Touch { phase: str, x: f64, y: f64 },
-    Scroll { dx: f64, dy: f64 },
+    Scroll { dx: f64, dy: f64, ended: bool },
+    /// Fingers that changed.
+    Touches(Vec<Finger>),
+    /// All fingers are to be forgotten.
+    NoTouch,
+    RightClick { x: f64, y: f64 },
+    Key { usage: u64, down: bool },
     KeyFrame,
     Stats(str),
     Gone(str),
@@ -63,13 +69,38 @@ pub fn parse_message(d: [u8]) -> FromPad {
         "ping" => .Ping(raw_field(c, "t") ?? "0"),
         "touch" => .Touch { phase: c.str_or("phase", "") ?? "", x: number(c, "x", 0.0), y: number(c, "y", 0.0) },
         "pencil" => .Touch { phase: pencil_phase(c.str_or("phase", "") ?? ""), x: number(c, "x", 0.0), y: number(c, "y", 0.0) },
-        "scroll" => .Scroll { dx: number(c, "dx", 0.0), dy: number(c, "dy", 0.0) },
+        "scroll" => .Scroll { dx: number(c, "dx", 0.0), dy: number(c, "dy", 0.0), ended: (c.str_or("phase", "") ?? "") == "ended" },
+        "touches" => if (raw_field(c, "cancel") ?? "") == "true" { .NoTouch } else { .Touches(parse_fingers(c)) },
+        "click" => if (c.str_or("button", "") ?? "") == "right" { .RightClick { x: number(c, "x", 0.0), y: number(c, "y", 0.0) } } else { .Other(move kind) },
+        "key" => .Key { usage: counted(number(c, "usage", 0.0)), down: (raw_field(c, "down") ?? "") == "true" },
         "kf" => .KeyFrame,
         "stats" => .Stats(std.text.from_utf8_lossy(d)),
         "cursorAck" => .CursorAck,
         "sleeping" | "closing" => .Gone(move kind),
         _ => .Other(move kind),
     }
+}
+
+/// A number that counts something; nonsense becomes one that nothing has.
+priv fn counted(v: f64) -> u64 { if v >= 0.0 && v < 65536.0 { v.to_u64() } else { 65536 } }
+
+priv fn parse_fingers(c: std.json.Cursor) -> Vec<Finger> {
+    let out: Vec<Finger> = []
+    if (c.opt_field("points") ?? .None) is .Some(l) {
+        let list = l
+        while (list.next_elem() ?? .None) is .Some(e) {
+            out.push(Finger { id: counted(number(e, "id", -1.0)), phase: e.str_or("phase", "") ?? "", x: number(e, "x", 0.0), y: number(e, "y", 0.0) })
+            if out.len() == 64 { break }
+        }
+    }
+    move out
+}
+
+/// The first answer to the iPad, with what this side takes from it. An app that does not know `features`
+/// passes over it.
+pub fn welcome(fingers: str) -> str {
+    let more = if fingers == "mouse" { "" } else { "\"multitouch\"," }
+    "{\"type\":\"welcome\",\"pv\":3,\"min\":1,\"features\":[$more\"rightClick\",\"keys\"]}"
 }
 
 /// A pencil presses and drags like a finger; hovering only moves the pointer.

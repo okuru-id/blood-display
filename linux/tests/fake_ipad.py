@@ -12,6 +12,7 @@ ap.add_argument("--socket", required=True)
 ap.add_argument("--out", required=True, help="folder for video.h264, cursor.png and report.json")
 ap.add_argument("--size", default="2360x1640")
 ap.add_argument("--seconds", type=float, default=8)
+ap.add_argument("--play", help="JSON lines to send, each with \"at\" in seconds; \"at\" alone with \"cut\" breaks the connection")
 ap.add_argument("--touch", action="store_true", help="drag a finger in a circle")
 ap.add_argument("--rotate-at", type=float, default=0)
 ap.add_argument("--slow", type=float, default=0, help="read at most this many Mbps")
@@ -196,6 +197,7 @@ while time.time() < end:
     buf = bytearray()
     t0 = time.time()
     seq, flow = 0, None
+    play = [json.loads(l) for l in open(a.play)] if a.play and links == 1 else []
     stop, next_ping, next_touch, step, rotated = t0 + a.seconds, t0, t0 + 2.0, 0, False
     budget_t, budget = time.time(), 0.0
     c.setblocking(True)
@@ -210,6 +212,16 @@ while time.time() < end:
             send({"type": "touch", "phase": "moved", "x": x, "y": y})
             step += 1
             next_touch += 1 / 120
+        cut = False
+        while play and now - t0 >= play[0]["at"]:
+            m = play.pop(0)
+            del m["at"]
+            if m.get("cut"):
+                cut = True
+                break
+            send(m)
+        if cut:
+            break
         if a.rotate_at and not rotated and now - t0 > a.rotate_at:
             rotated = True
             video.close()

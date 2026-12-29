@@ -2,10 +2,11 @@
 
 Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
 
-- **Layar tambahan**: iPad jadi layar kedua, lewat kabel atau Wi-Fi, dengan app **OpenDisplay** di iPad sebagai penerima.
+- **Layar tambahan**: iPad jadi layar kedua, lengkap dengan sentuhan dan keyboard iPad, dengan app **iPad Display** kita (folder `ios/`)
+  di iPad. Untuk sementara app itu hanya lewat kabel; lewat Wi-Fi pakai app OpenDisplay.
 - **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
 
-Programnya ditulis dalam Blood. Versi 0.5.1, eksperimen.
+Programnya ditulis dalam Blood. Versi 0.6.0, eksperimen.
 
 Bedanya layar tambahan ini dengan `od-sender`:
 
@@ -20,7 +21,7 @@ Bedanya layar tambahan ini dengan `od-sender`:
 Untuk Ubuntu 26.04 dengan GNOME (Wayland):
 
 ```sh
-sudo apt install ./ipad-display_0.5.1_amd64.deb
+sudo apt install ./ipad-display_0.6.0_amd64.deb
 ```
 
 Paket ini menggantikan paket `ipad-control`; iPad yang sudah dipasangkan tetap terpasang.
@@ -41,6 +42,22 @@ Tutup `od-sender` dulu, karena app di iPad hanya melayani satu pengirim. Ctrl+C 
 dan GNOME langsung membuang layarnya. Letak layar diatur dengan `--position left` atau `right`, atau di
 Settings > Displays. Menghapusnya:
 `sudo apt remove ipad-display`.
+
+## Sentuhan, keyboard, dan Pencil di layar tambahan
+
+Dengan app iPad Display di iPad:
+
+- **Jari** bekerja seperti di layar sentuh: ketuk, seret, cubit, tekan lama, dan gestur GNOME. Pilih **Jari di iPad > Seperti
+  mouse** (atau `--fingers mouse`) kalau lebih suka satu jari menyeret, dua jari scroll, dan dua jari mengetuk untuk klik kanan.
+- **Keyboard yang terpasang di iPad** mengetik di laptop, dengan susunan huruf laptop. Tombol Command menjadi Super.
+- **Pencil** menggambar sebagai tombol kiri mouse. Tekanan dan kemiringannya diterima tapi belum dipakai: GNOME tidak punya jalan
+  untuk itu tanpa membuka `/dev/uinput`.
+
+App OpenDisplay mengirim satu jari dan scroll saja. Ketikan lewat kabel tidak keluar dari kabel itu, dan tidak pernah dicatat.
+
+Untuk yang mengubah kode: GNOME Shell 50.1 berhenti total (assertion di Mutter) kalau sebuah jari ditekan dua kali tanpa diangkat, atau
+saat ditutup selagi ada jari yang tertinggal. Karena itu semua jari lewat `Held` di `input.blood`, dan sinyal berhenti ditangkap
+(`c/stop.c`) sampai semuanya dilepas.
 
 ## Kendali iPad
 
@@ -135,7 +152,9 @@ packaging/build-deb.sh        # butuh dpkg-dev
 |---|---|
 | `main.blood` | perintah, `doctor`, sambung ulang |
 | `session.blood` | satu sesi: gambar, kursor, sentuhan, catatan waktu |
-| `wire.blood` | protokol OpenDisplay dan PNG kursor |
+| `wire.blood` | protokol OpenDisplay, pesan masukan tambahan, dan PNG kursor |
+| `input.blood` | jari, tombol, dan apa yang sedang ditekan iPad |
+| `c/stop.c` | sinyal berhenti sebagai pertanyaan, supaya semua tombol sempat dilepas |
 | `usbmux.blood` | kabel |
 | `discover.blood` | mencari iPad di jaringan (mDNS) |
 | `net.blood` | bitrate yang mengikuti jaringan, kursor UDP, info Wi-Fi |
@@ -156,11 +175,13 @@ sebelum 0.5.1: kursornya sampai di iPad, tapi terlalu cepat.
 
 Di Ubuntu 26.04 dengan GNOME Shell 50.1 tanpa layar dan iPad tiruan: gambar, warna, sentuhan, rotasi, ketukan 60 Hz,
 mencari iPad di jaringan kedua, jaringan dibatasi 12 Mbps, UDP yang tidak pernah dijawab, sambungan putus lalu kembali,
-pindah dari jaringan ke kabel, pasang dan hapus paket, jendela aplikasi, letak layar kiri dan kanan, dan ikon tray. Untuk
+pindah dari jaringan ke kabel, pasang dan hapus paket, jendela aplikasi, letak layar kiri dan kanan, dan ikon tray. Masukan dari
+iPad: beberapa jari, cubit, scroll, klik kanan, dan tombol sampai ke aplikasi GTK, 1.700 pesan acak tidak menjatuhkan GNOME, dan
+semuanya dilepas saat sambungan putus atau program dihentikan. Untuk
 Kendali iPad, dengan BlueZ tiruan: pairing lewat jendela, menyeberang dan kembali, Super+Shift+Esc, iPad hilang, Bluetooth mati,
 program macet atau mati, jendela mati, dan pindah antar mode.
 
-Belum: jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
+Belum: sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
 dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi melambat.
 
 ## Lisensi

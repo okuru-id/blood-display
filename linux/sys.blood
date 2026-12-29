@@ -11,6 +11,12 @@ pub const POLLERR: i16 = 8
 pub const POLLHUP: i16 = 16
 
 /// libc, called directly.
+/// c/stop.c: signals that ask to stop.
+pub extern service Stop {
+    fn catch_them(on: i32) = "od_stop_catch"
+    fn asked() -> i32 = "od_stop_asked"
+}
+
 pub extern service Posix {
     fn socket(domain: i32, ty: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket"
     fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect"

@@ -2,13 +2,13 @@ namespace ipad_display_gui
 
 test "choices become options" {
     let w = choice_words(Choice {})
-    assert w == ["--position", "right", "--size", "1.00", "--mbps", "40", "--scale", "2.00"]
-    let small = choice_words(Choice { side: 1, quality: 2, room: 0 })
-    assert small == ["--position", "left", "--size", "0.50", "--mbps", "12", "--scale", "1.00"]
+    assert w == ["--position", "right", "--size", "1.00", "--mbps", "40", "--scale", "2.00", "--fingers", "touch"]
+    let small = choice_words(Choice { side: 1, quality: 2, room: 0, fingers: 1 })
+    assert small == ["--position", "left", "--size", "0.50", "--mbps", "12", "--scale", "1.00", "--fingers", "mouse"]
 }
 
 test "choices survive being stored" {
-    let ch = Choice { side: 2, quality: 1, room: 0 }
+    let ch = Choice { side: 2, quality: 1, room: 0, fingers: 1 }
     assert load_choice(save_choice(ch)) == ch
     assert load_choice("side=9\nnonsense\nquality=x\n") == Choice {}
 }

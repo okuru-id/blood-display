@@ -2,7 +2,7 @@
 /// `ipad-display` command, which this starts and stops.
 Package {
     name: "ipad_display_gui"
-    version: "0.5.1"
+    version: "0.6.0"
     toolchain: "0.0.26"
     entry: "ipad_display_gui.main"
     ffi: Ffi {

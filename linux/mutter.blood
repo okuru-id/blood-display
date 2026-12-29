@@ -6,9 +6,9 @@ namespace ipad_display
 
 const SC: str = "org.gnome.Mutter.ScreenCast"
 const SC_PATH: str = "/org/gnome/Mutter/ScreenCast"
-const RD: str = "org.gnome.Mutter.RemoteDesktop"
+pub const RD: str = "org.gnome.Mutter.RemoteDesktop"
 const RD_PATH: str = "/org/gnome/Mutter/RemoteDesktop"
-const RD_SESSION: str = "org.gnome.Mutter.RemoteDesktop.Session"
+pub const RD_SESSION: str = "org.gnome.Mutter.RemoteDesktop.Session"
 const DC: str = "org.gnome.Mutter.DisplayConfig"
 const DC_PATH: str = "/org/gnome/Mutter/DisplayConfig"
 
@@ -26,7 +26,7 @@ pub struct ScreenOptions {
 
 /// A live virtual screen.
 pub struct Screen {
-    session: str
+    pub session: str
     pub stream: str
     pub node: u32
     /// Size in the units GNOME places pointers in.
@@ -35,6 +35,7 @@ pub struct Screen {
     pub scale: f64
     pub connector: str
     pressed: bool
+    pub held: Held
 }
 
 /// An `i` property of one of Mutter's objects, such as its API version.
@@ -102,7 +103,7 @@ pub fn Screen.create(mut bus: Bus, o: ScreenOptions) -> Screen needs { Posix } f
     let h_px = o.height.to_f64()
     Screen {
         session: move session, stream: move stream, node,
-        layout_w: w_px / o.scale, layout_h: h_px / o.scale, scale: o.scale, connector: "", pressed: false,
+        layout_w: w_px / o.scale, layout_h: h_px / o.scale, scale: o.scale, connector: "", pressed: false, held: Held.new(),
     }
 }
 
@@ -201,18 +202,19 @@ pub fn Screen.press(mut s: Screen, mut bus: Bus, down: bool) needs { Posix } {
     let _ = bus.send(RD, s.session, RD_SESSION, "NotifyPointerButton", "ib", w, false)
 }
 
-/// Scrolls by pixels of the picture; content follows the fingers.
-pub fn Screen.scroll(s: Screen, mut bus: Bus, dx: f64, dy: f64) needs { Posix } {
-    if dx == 0.0 && dy == 0.0 { return }
+/// Scrolls by pixels of the picture; content follows the fingers. `ended` tells that they were lifted, so
+/// that a list may glide on.
+pub fn Screen.scroll(s: Screen, mut bus: Bus, dx: f64, dy: f64, ended: bool) needs { Posix } {
+    if dx == 0.0 && dy == 0.0 && !ended { return }
     let w = Wr.new()
     w.f64(0.0 - dx / s.scale)
     w.f64(0.0 - dy / s.scale)
-    w.u32(4)
+    w.u32(if ended { 5 } else { 4 })
     let _ = bus.send(RD, s.session, RD_SESSION, "NotifyPointerAxis", "ddu", w, false)
 }
 
 /// Ends the session; GNOME removes the screen.
 pub fn Screen.stop(mut s: Screen, mut bus: Bus) needs { Posix } {
-    s.press(mut bus, false)
+    s.let_go(mut bus)
     let _ = bus.call(RD, s.session, RD_SESSION, "Stop", "", Wr.new()) catch { Trouble { .. } => Rd.new([]) }
 }

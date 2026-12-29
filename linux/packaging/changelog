@@ -1,3 +1,15 @@
+ipad-display (0.6.0) resolute; urgency=medium
+
+  * Input from our own iPad app: several fingers as on a touchscreen (pinch,
+    scroll, long press), the iPad's keyboard, right click, and scrolling that
+    glides on. A setting makes fingers a mouse instead.
+  * Fingers, keys and the button are let go when the connection breaks or the
+    program is stopped. GNOME would end the desktop on a finger that goes down
+    twice, so that never gets through.
+  * Texts name the app iPad Display; OpenDisplay is needed for Wi-Fi only.
+
+ -- ipad-display <noreply@localhost>  Tue, 29 Dec 2026 15:20:00 +0000
+
 ipad-display (0.5.1) resolute; urgency=medium
 
   * iPad control: the pointer is no longer sped up twice, by GNOME and by the

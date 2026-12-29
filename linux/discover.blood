@@ -10,7 +10,7 @@ const DNS_PTR: u16 = 12
 const DNS_TXT: u16 = 16
 const DNS_SRV: u16 = 33
 
-/// An iPad that announced the OpenDisplay app.
+/// An iPad that announced itself. For now only OpenDisplay does; iPad Display works by cable.
 @derive(std.Eq, std.Show)
 pub struct Pad {
     pub name: str

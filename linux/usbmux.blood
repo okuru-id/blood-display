@@ -2,7 +2,7 @@
 namespace ipad_display
 
 pub const USBMUXD: str = "/var/run/usbmuxd"
-/// The port the OpenDisplay app listens on.
+/// The port iPad Display on the iPad listens on; OpenDisplay uses the same.
 pub const APP_PORT: u16 = 9000
 
 pub struct UsbDevice { pub id: u64, pub udid: str }
@@ -92,7 +92,7 @@ pub fn usb_connect(socket: str, dev: UsbDevice) -> Pipe needs { Posix } fails { 
     let code = plist_value(xml, "Number") ?? "none"
     if code == "0" { return move p }
     p.close()
-    if code == "3" { fail Trouble.new("the iPad is connected, but the OpenDisplay app is not open on it") }
+    if code == "3" { fail Trouble.new("the iPad is connected, but the app iPad Display is not open on it") }
     if code == "2" { fail Trouble.new("the iPad was unplugged") }
     fail Trouble.new("usbmuxd could not reach the app (result $code)")
 }

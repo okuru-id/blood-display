@@ -1,4 +1,4 @@
-.TH IPAD-DISPLAY 1 "December 2026" "ipad-display 0.5.1"
+.TH IPAD-DISPLAY 1 "December 2026" "ipad-display 0.6.0"
 .SH NAME
 ipad-display \- use an iPad as a second GNOME screen, or with this laptop's pointer
 .SH SYNOPSIS
@@ -18,7 +18,7 @@ with this laptop's pointer and keyboard, which
 does. Closing the window leaves its icon in the system tray. The rest of this page is about the command.
 .PP
 Creates a virtual screen in GNOME (Wayland) and streams it to an iPad that runs
-the OpenDisplay app. Without options it uses the cable, and the local network
+the app iPad Display (over Wi-Fi, for now, OpenDisplay). Without options it uses the cable, and the local network
 when no iPad is on a cable. Ctrl+C stops it and removes the screen.
 .PP
 The stream is not encrypted: over Wi-Fi, use it only on a network you trust.
@@ -38,6 +38,9 @@ an IPv4 address, without looking for the iPad
 .TP
 .BI \-\-position " SIDE"
 left or right of the other screens
+.TP
+.BI \-\-fingers " HOW"
+touch: fingers on the iPad are those of a touchscreen; mouse: one finger drags, two scroll
 .TP
 .BI \-\-mbps " N"
 highest video rate, 40 by default
