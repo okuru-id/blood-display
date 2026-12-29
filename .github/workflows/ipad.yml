@@ -100,7 +100,7 @@ jobs:
       - name: Uji lewat Wi-Fi
         run: |
           python3 uji/wifi_tiruan.py
-          python3 -u uji/uji_wifi.py "$UDID" out/Build/Products/Release-iphonesimulator/IpadDisplay.app || {
+          OPENSSL_CONF=$PWD/uji/openssl.cnf python3 -u uji/uji_wifi.py "$UDID" out/Build/Products/Release-iphonesimulator/IpadDisplay.app || {
             xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'subsystem == "com.kurob.ipaddisplay"' | tail -80
             exit 1
           }

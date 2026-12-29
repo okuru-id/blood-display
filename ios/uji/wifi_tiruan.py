@@ -19,12 +19,26 @@ from laptop_tiruan import Laptop
 PORT = 9001
 
 
+def der(tag, *parts):
+    body = b"".join(parts)
+    size = bytes([len(body)]) if len(body) < 128 else bytes([129, len(body)]) if len(body) < 256 else b"\x82" + struct.pack(">H", len(body))
+    return bytes([tag]) + size + body
+
+
 class Certificate:
+    """Bentuknya sama dengan buatan program Linux: X.509 v3, P-256, tanpa ekstensi apa pun."""
+
     def __init__(self, folder, name):
         self.key, self.pem = f"{folder}/{name}.key", f"{folder}/{name}.pem"
         subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.key], check=True)
-        subprocess.run(["openssl", "req", "-x509", "-new", "-key", self.key, "-days", "9000", "-subj", "/CN=iPad Display",
-                        "-out", self.pem], check=True)
+        public = subprocess.run(["openssl", "ec", "-in", self.key, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+        algorithm = der(0x30, bytes.fromhex("06082a8648ce3d040302"))
+        who = der(0x30, der(0x31, der(0x30, bytes.fromhex("0603550403"), der(0x0C, b"iPad Display"))))
+        serial = der(2, bytes([0x40]) + os.urandom(15))
+        body = der(0x30, der(0xA0, der(2, b"\2")), serial, algorithm, who,
+                   der(0x30, der(0x17, b"261201000000Z"), der(0x18, b"20510101000000Z")), who, public)
+        signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", self.key], input=body, check=True, capture_output=True).stdout
+        open(self.pem, "w").write(ssl.DER_cert_to_PEM_cert(der(0x30, body, algorithm, der(3, b"\0", signature))))
         self.print = hashlib.sha256(ssl.PEM_cert_to_DER_cert(open(self.pem).read())).digest()
 
 

@@ -43,6 +43,8 @@ def refused(what, **options):
         check(what, True, type(e).__name__)
 
 
+# Kelompok kunci yang ditawarkan program Linux. OpenSSL membacanya dari sini saat konteksnya dibuat.
+print("OpenSSL:", ssl.OPENSSL_VERSION, os.environ.get("OPENSSL_CONF"), flush=True)
 relaunch()
 time.sleep(1)
 try:
@@ -62,6 +64,8 @@ time.sleep(0.5)
 check("lalu diputus, tanpa salam atau ping", x.closed is not None and not x.all("hello") and not x.all("ping"), x.got)
 y = wifi_laptop(stranger)
 check("memasangkan saat halamannya tertutup ditolak", isinstance(pair(y, CODE, stranger.print), str))
+for _ in range(4):
+    wifi_laptop(stranger).wait("pairingNeeded")
 refused("tanpa sertifikat ditolak")
 refused("TLS 1.2 ditolak", certificate=stranger, newest=ssl.TLSVersion.TLSv1_2)
 raw = socket.create_connection(("127.0.0.1", PORT), 2)

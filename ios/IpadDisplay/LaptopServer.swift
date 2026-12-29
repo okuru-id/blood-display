@@ -45,6 +45,8 @@ final class LaptopServer {
     private var wifi: WifiListener?
     private var identity: PadIdentity?
     private var cursorReceiver: CursorReceiver?
+    /// Sidik yang penolakannya sudah dicatat.
+    private var strangers: Set<Data> = []
 
     /// Aman dipakai dari utas mana saja.
     let desk = PairingDesk()
@@ -183,7 +185,10 @@ final class LaptopServer {
         let connection = LaptopConnection(transport, fingerprint: print, trusted: known)
         add(connection, saying: known ? hello(for: connection) : ["type": "pairingNeeded", "open": open])
         guard !known, !open else { return }
-        tell(.note("laptop yang belum dipasangkan mencoba lewat Wi-Fi dan ditolak"))
+        // Laptop yang menunggu halamannya terbuka bertanya tiap 2 detik; satu catatan cukup.
+        if strangers.insert(print).inserted, strangers.count <= 20 {
+            tell(.note("laptop yang belum dipasangkan mencoba lewat Wi-Fi dan ditolak"))
+        }
         connection.close()
     }
 
