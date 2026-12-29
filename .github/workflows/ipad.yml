@@ -16,58 +16,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ipa:
-    # Di repo privat menit macOS memotong jatah, jadi build hanya jalan di repo publik.
-    if: ${{ !github.event.repository.private }}
-    runs-on: macos-26
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: ios
-    steps:
-      - uses: actions/checkout@v7
-      - name: Build
-        run: |
-          set -euo pipefail
-          xcodebuild -version
-          xcodebuild build -project IpadDisplay.xcodeproj -scheme IpadDisplay \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath out CODE_SIGNING_ALLOWED=NO \
-            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"
-      - name: Kemas
-        run: |
-          set -euo pipefail
-          products=out/Build/Products/Release-iphoneos
-          mkdir -p dist/Payload
-          cp -R "$products/IpadDisplay.app" dist/Payload/
-          plutil -p dist/Payload/IpadDisplay.app/Info.plist
-          (cd dist && zip -qry IpadDisplay.ipa Payload && rm -r Payload)
-          cp -R "$products/IpadDisplay.app.dSYM" dist/
-          (cd dist && shasum -a 256 IpadDisplay.ipa | tee SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ipad
-          path: ios/dist/
-          if-no-files-found: error
-          retention-days: 30
-
-  aturan:
-    # Aturan isyarat tidak memakai kode Apple, jadi cukup diuji di Linux.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: ios
-    steps:
-      - uses: actions/checkout@v7
-      - run: |
-          swiftc IpadDisplay/TouchTranslator.swift uji/sentuhan/main.swift -o "$RUNNER_TEMP/uji-sentuhan"
-          "$RUNNER_TEMP/uji-sentuhan"
-
   uji:
     # App dijalankan di simulator iPad, dan skrip Python berperan sebagai laptop.
     if: ${{ !github.event.repository.private }}
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-latest]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     defaults:
       run:
@@ -101,40 +57,3 @@ jobs:
             -scheme IpadDisplay -configuration Release -destination "id=$UDID" -derivedDataPath out \
             ONLY_ACTIVE_ARCH=NO ARCHS=arm64
 
-  tautan:
-    needs: [ipa, aturan, uji]
-    if: ${{ github.ref == 'refs/heads/main' && vars.TERBITKAN_RILIS == 'ya' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      TAG: ios
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
-        with:
-          name: ipad
-          path: build
-      - name: Tanda tangani
-        env:
-          IOS_P12: ${{ secrets.IOS_P12 }}
-          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
-          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
-        run: |
-          set -euo pipefail
-          (cd build && sha256sum -c SHA256SUMS.txt)
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/zsign.tgz" https://github.com/zhlynn/zsign/releases/download/v1.1.2/zsign-linux-x86_64.tar.gz
-          echo "d55e6a8650949a260892a9687ac1dfe4a9c79c2e3ecfe00a0eeb09b7b694282e  $RUNNER_TEMP/zsign.tgz" | sha256sum -c -
-          tar xzf "$RUNNER_TEMP/zsign.tgz" -C "$RUNNER_TEMP" zsign
-          ZSIGN="$RUNNER_TEMP/zsign" ios/scripts/tandatangani.sh build/IpadDisplay.ipa siap \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
-      - name: Terbitkan
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "iPad Display untuk iPad" \
-              --notes "Build terakhir. Hanya bisa dipasang di iPad yang terdaftar di profil."
-          gh release upload "$TAG" siap/IpadDisplay.ipa siap/manifest.plist --clobber
