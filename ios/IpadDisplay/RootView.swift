@@ -17,6 +17,14 @@ struct RootView: View {
             } else if showsNumbers {
                 NumbersView(report: stream.report)
             }
+            if stream.isInterrupted {
+                Label("Menyambung lagi", systemImage: "cable.connector")
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(.regularMaterial, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
         }
         .statusBarHidden(stream.isPlaying)
         .persistentSystemOverlays(stream.isPlaying ? .hidden : .automatic)
@@ -30,14 +38,16 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
+                log.setRunning(true)
                 stream.appBecameActive()
                 if !stream.isPlaying { panel.startMeasuring() }
             case .background:
+                log.setRunning(false)
                 log.add("app ke belakang layar")
                 stream.appWentToBackground()
                 panel.stopMeasuring()
             default:
-                break
+                log.add("app sebentar tidak aktif")
             }
         }
         .onChange(of: stream.isPlaying) { _, playing in

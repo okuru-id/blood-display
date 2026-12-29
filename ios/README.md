@@ -1,6 +1,6 @@
 # iPad Display (app iPad)
 
-App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). Versi 0.3.0 menampilkan layar laptop lewat kabel (video H.264, penunjuk mouse terpisah, ikut berputar, menyambung ulang sendiri) dan mengirim sentuhan. Wi-Fi belum ada.
+App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). Versi 0.3.1 menampilkan layar laptop lewat kabel (video H.264, penunjuk mouse terpisah, ikut berputar, menyambung ulang sendiri) dan mengirim sentuhan. Wi-Fi belum ada.
 
 ## Pakai
 
