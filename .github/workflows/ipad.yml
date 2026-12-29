@@ -110,7 +110,14 @@ jobs:
         run: |
           python3 -u uji/uji_sentuhan.py "$UDID" xcodebuild test-without-building -project IpadDisplay.xcodeproj \
             -scheme IpadDisplay -configuration Release -destination "id=$UDID" -derivedDataPath out \
-            ONLY_ACTIVE_ARCH=NO ARCHS=arm64
+            ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -only-testing:UjiSentuhan/UjiSentuhan/testIsyarat
+      - name: Uji halaman pemasangan
+        if: ${{ !cancelled() && env.UDID != '' }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project IpadDisplay.xcodeproj -scheme IpadDisplay -configuration Release \
+            -destination "id=$UDID" -derivedDataPath out ONLY_ACTIVE_ARCH=NO ARCHS=arm64 \
+            -only-testing:UjiSentuhan/UjiSentuhan/testPasangkan 2>&1 | tail -60
 
   tautan:
     needs: [ipa, aturan, uji]
