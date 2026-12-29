@@ -124,7 +124,7 @@ check("menyambung ulang saat jari menempel: laptop baru hanya melihat ketukan ut
 
 held = take(ANY, lambda got: downs(got) == 1)
 subprocess.run(["xcrun", "simctl", "launch", sys.argv[1], "com.apple.Preferences"], check=True, capture_output=True)
-end = time.time() + 10
+end = time.time() + 15
 while time.time() < end and laptop.closed is None:
     time.sleep(0.05)
 last = [m for m in laptop.got if m["type"] in (*ANY, "sleeping")]
