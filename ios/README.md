@@ -1,6 +1,6 @@
 # iPad Display (app iPad)
 
-App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). Versi 0.3.1 menampilkan layar laptop lewat kabel (video H.264, penunjuk mouse terpisah, ikut berputar, menyambung ulang sendiri) dan mengirim sentuhan. Wi-Fi belum ada.
+App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). Versi 0.4.0 menampilkan layar laptop lewat kabel atau Wi-Fi (video H.264, penunjuk mouse terpisah, ikut berputar, menyambung ulang sendiri) dan mengirim sentuhan.
 
 ## Pakai
 
@@ -17,13 +17,21 @@ Buka iPad Display di iPad, colok kabel, lalu tekan **Sambungkan** di iPad Displa
 
 Kalau program laptop menerima multitouch, jari dikirim apa adanya dan isyaratnya ditangani GNOME.
 
-App hanya mendengarkan di alamat lokal iPad, yang dicapai lewat kabel. Perangkat lain di Wi-Fi tidak bisa menyambung.
+### Wi-Fi
+
+Mati sampai dinyalakan di app. Nyalakan **Sambungan Wi-Fi**, tekan **Pasangkan laptop**, lalu ketik kode 6 angkanya di laptop. Cukup sekali untuk tiap laptop.
+
+- Semua data bersandi (TLS 1.3, dan ChaCha20-Poly1305 untuk letak penunjuk lewat UDP). Laptop dan iPad saling mengenali dari sertifikat yang dicatat saat dipasangkan.
+- Laptop yang belum dipasangkan tidak menerima apa pun selain permintaan memasangkan, dan hanya bisa mencoba selama halaman kodenya terbuka. Satu kode berlaku untuk satu percobaan.
+- Skemanya Passkey Entry dari Bluetooth LE Secure Connections, dengan sidik kedua sertifikat sebagai yang diikat. Lihat [`protokol-wifi.md`](protokol-wifi.md).
+
+Lewat kabel, app hanya mendengarkan di alamat lokal iPad, yang tidak bisa dicapai dari jaringan.
 
 ## Build
 
 GitHub Actions membuat `IpadDisplay.ipa` tanpa tanda tangan setiap ada perubahan di `main`. Build hanya jalan selama repo ini publik, supaya tidak memotong jatah menit.
 
-Job `uji` menjalankan app di simulator iPad, dengan `uji/uji_simulator.py` sebagai laptop. Skrip itu mengirim video dan kursor, lalu memeriksa warna di tangkapan layar, sambung ulang, data rusak, dan app yang ke belakang layar. `uji/sentuhan/` menguji aturan isyarat, dan `UjiSentuhan/` bersama `uji/uji_sentuhan.py` menyentuh layar simulator lalu memeriksa pesan yang sampai ke laptop. `uji/*.h264` adalah gambar uji buatan ffmpeg.
+Job `uji` menjalankan app di simulator iPad, dengan `uji/uji_simulator.py` sebagai laptop. Skrip itu mengirim video dan kursor, lalu memeriksa warna di tangkapan layar, sambung ulang, data rusak, dan app yang ke belakang layar. `uji/uji_wifi.py` menyambung sebagai laptop asing, laptop dengan kode salah, dan laptop yang terpasang, lalu mencabut "kabel" di tengah pemakaian. `uji/sentuhan/` menguji aturan isyarat, dan `UjiSentuhan/` bersama `uji/uji_sentuhan.py` menyentuh layar simulator lalu memeriksa pesan yang sampai ke laptop. `uji/*.h264` adalah gambar uji buatan ffmpeg.
 
 ## Pasang lewat kabel dari Ubuntu
 

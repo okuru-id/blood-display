@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// Satu sambungan dari laptop. Membaca di utasnya sendiri dan menulis lewat antrean, jadi tidak ada
@@ -8,43 +7,61 @@ final class LaptopConnection {
     var onClose: ((LaptopConnection, String) -> Void)?
 
     let stats = StreamStats()
+    /// Sidik sertifikat laptop. Lewat kabel tidak ada: mempercayai laptopnya sudah diminta iPadOS.
+    let fingerprint: Data?
+    /// Hanya ada di sambungan Wi-Fi.
+    let cursorKey: CursorKey?
     /// Hanya disentuh di utas pembaca.
     var features = LaptopFeatures()
+    /// Hanya disentuh di utas pembaca, dan sesudah pembacanya selesai.
+    var pairing: (attempt: PairingAttempt, name: String)?
 
-    private let descriptor: Int32
+    var isWireless: Bool { fingerprint != nil }
+
+    private static let silence = 8
+    private static let strangerSilence = 20
+    /// Yang belum terpasang hanya boleh mengirim pesan pendek.
+    private static let strangerFrame = 4096
+
+    private let transport: Transport
     private let writer = DispatchQueue(label: "ipad-display.tulis", qos: .userInteractive)
     /// Hanya disentuh di antrean `writer`.
     private var open = true
     private var timer: DispatchSourceTimer?
-    /// Kenapa pembacaan berhenti. Hanya disentuh di utas pembaca.
-    private var ending = ""
 
-    init(descriptor: Int32) {
-        self.descriptor = descriptor
-        var on: Int32 = 1
-        let size = socklen_t(MemoryLayout<Int32>.size)
-        setsockopt(descriptor, IPPROTO_TCP, TCP_NODELAY, &on, size)
-        setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, size)
-        // Laptop mengirim ping tiap 2 detik; diam lebih lama dari ini berarti kabelnya dicabut.
-        var silence = timeval(tv_sec: 8, tv_usec: 0)
-        setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &silence, socklen_t(MemoryLayout<timeval>.size))
-        var stuck = timeval(tv_sec: 3, tv_usec: 0)
-        setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &stuck, socklen_t(MemoryLayout<timeval>.size))
+    private let lock = NSLock()
+    private var trusted: Bool
+
+    /// Boleh menerima salam, menampilkan layar, dan menerima masukan.
+    var isTrusted: Bool { lock.withLock { trusted } }
+
+    init(_ transport: Transport, fingerprint: Data? = nil, trusted: Bool = true) {
+        self.transport = transport
+        self.fingerprint = fingerprint
+        self.trusted = trusted
+        cursorKey = fingerprint == nil ? nil : CursorKey()
+        transport.patience = trusted ? Self.silence : Self.strangerSilence
     }
 
-    func start(hello: [String: Any]) {
-        send(hello)
-        let timer = DispatchSource.makeTimerSource(queue: writer)
-        timer.schedule(deadline: .now(), repeating: 1)
-        timer.setEventHandler { [weak self] in
-            self?.write(Wire.frame(["type": "ping", "t": (StreamStats.now() * 1000).rounded() / 1000]))
-        }
-        timer.resume()
-        self.timer = timer
+    func start(saying first: [String: Any]) {
+        send(first)
+        if isTrusted { startPinging() } else { giveUpOnStranger() }
         let thread = Thread { self.readLoop() }
         thread.name = "ipad-display.baca"
         thread.qualityOfService = .userInteractive
         thread.start()
+    }
+
+    /// Dipanggil di utas pembaca sesudah pemasangan berhasil.
+    func trust(saying hello: [String: Any]) {
+        let new = lock.withLock { () -> Bool in
+            defer { trusted = true }
+            return !trusted
+        }
+        send(hello)
+        guard new else { return }
+        transport.patience = Self.silence
+        startPinging()
     }
 
     func send(_ message: [String: Any]) {
@@ -56,71 +73,53 @@ final class LaptopConnection {
     func close(saying message: [String: Any]? = nil) {
         writer.sync {
             if let message { write(Wire.frame(message)) }
-            if open { shutdown(descriptor, SHUT_RDWR) }
+            if open { transport.finish() }
+        }
+    }
+
+    private func startPinging() {
+        writer.async {
+            guard self.open, self.timer == nil else { return }
+            let timer = DispatchSource.makeTimerSource(queue: self.writer)
+            timer.schedule(deadline: .now(), repeating: 1)
+            timer.setEventHandler { [weak self] in
+                self?.write(Wire.frame(["type": "ping", "t": (StreamStats.now() * 1000).rounded() / 1000]))
+            }
+            timer.resume()
+            self.timer = timer
+        }
+    }
+
+    private func giveUpOnStranger() {
+        writer.asyncAfter(deadline: .now() + .seconds(Self.strangerSilence)) { [weak self] in
+            guard let self, self.open, !self.isTrusted else { return }
+            self.transport.finish()
         }
     }
 
     private func write(_ data: Data) {
-        guard open else { return }
-        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            guard let base = raw.baseAddress else { return }
-            var done = 0
-            while done < raw.count {
-                let n = Darwin.send(descriptor, base + done, raw.count - done, 0)
-                if n < 0 && errno == EINTR { continue }
-                if n <= 0 {
-                    // Pembacanya yang menutup dan memberi tahu.
-                    shutdown(descriptor, SHUT_RDWR)
-                    return
-                }
-                done += n
-            }
-        }
+        if open { transport.write(data) }
     }
 
     private func readLoop() {
         var why = ""
         while true {
-            guard let head = read(4) else { break }
+            guard let head = transport.read(4) else { break }
             let length = head.reduce(0) { $0 << 8 | Int($1) }
-            guard length > 0, length <= Wire.largestFrame else {
+            guard length > 0, length <= (isTrusted ? Wire.largestFrame : Self.strangerFrame) else {
                 why = "data dari laptop tidak bisa dibaca"
                 break
             }
-            guard let payload = read(length) else { break }
+            guard let payload = transport.read(length) else { break }
             autoreleasepool { onMessage?(self, Wire.parse(payload)) }
         }
-        if why.isEmpty { why = ending }
+        if why.isEmpty { why = transport.ending }
         writer.sync {
             open = false
             timer?.cancel()
             timer = nil
-            Darwin.close(descriptor)
+            transport.release()
         }
         onClose?(self, why)
-    }
-
-    private func read(_ count: Int) -> Data? {
-        var data = Data(count: count)
-        let complete = data.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) -> Bool in
-            guard let base = raw.baseAddress else { return false }
-            var got = 0
-            while got < count {
-                let n = recv(descriptor, base + got, count - got, 0)
-                if n < 0 && errno == EINTR { continue }
-                if n == 0 {
-                    ending = "laptop menutup sambungan, atau kabelnya terlepas"
-                    return false
-                }
-                if n < 0 {
-                    let code = errno
-                    ending = code == EAGAIN ? "laptop diam selama 8 detik" : "sambungan rusak: \(String(cString: strerror(code)))"
-                    return false
-                }
-                got += n
-            }
-            return true
-        }
-        return complete ? data : nil
     }
 }

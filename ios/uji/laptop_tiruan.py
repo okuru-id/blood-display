@@ -37,12 +37,12 @@ def kinds(data):
 
 
 class Laptop:
-    def __init__(self, wait=30):
+    def __init__(self, wait=30, line=None):
+        self.s = line
         end = time.time() + wait
-        while True:
+        while self.s is None:
             try:
                 self.s = socket.create_connection(("127.0.0.1", 9000), 2)
-                break
             except OSError:
                 if time.time() > end:
                     raise

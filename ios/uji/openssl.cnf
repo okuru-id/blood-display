@@ -1,0 +1,8 @@
+# Sama dengan program Linux: hanya dua kelompok kunci.
+openssl_conf = awal
+[awal]
+ssl_conf = tls
+[tls]
+system_default = bawaan
+[bawaan]
+Groups = X25519:P-256
