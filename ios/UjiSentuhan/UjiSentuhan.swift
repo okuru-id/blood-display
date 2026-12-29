@@ -10,6 +10,7 @@ final class UjiSentuhan: XCTestCase {
         // Judul halaman utama hilang begitu layar laptop tampil.
         let home = app.staticTexts["iPad Display"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 30))
+        pasangkanLaptop(app)
         XCTAssertTrue(home.waitForNonExistence(timeout: 60))
         sleep(2)
 
@@ -36,5 +37,23 @@ final class UjiSentuhan: XCTestCase {
         }
         point(0.4, 0.4).press(forDuration: 3)
         sleep(1)
+    }
+
+    /// Menyalakan Wi-Fi, melihat kode pemasangan, lalu mematikannya lagi.
+    private func pasangkanLaptop(_ app: XCUIApplication) {
+        let wifi = app.switches["Sambungan Wi-Fi"].firstMatch
+        XCTAssertTrue(wifi.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Pasangkan laptop"].exists)
+        let knob = wifi.switches.firstMatch.exists ? wifi.switches.firstMatch : wifi
+        knob.tap()
+        let pair = app.buttons["Pasangkan laptop"].firstMatch
+        XCTAssertTrue(pair.waitForExistence(timeout: 5))
+        pair.tap()
+        let six = NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")
+        XCTAssertTrue(app.staticTexts.matching(six).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Tutup"].firstMatch.tap()
+        XCTAssertTrue(pair.waitForExistence(timeout: 5))
+        sleep(1)
+        knob.tap()
     }
 }

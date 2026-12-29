@@ -120,8 +120,10 @@ final class WifiListener {
         }
         // Antreannya sendiri: yang menunggu datanya tidak boleh menahan antrean pemilik.
         connection.start(queue: DispatchQueue(label: "ipad-display.wifi", qos: .userInteractive))
-        queue.asyncAfter(deadline: .now() + 10) { [weak self] in
-            self?.handshakes.removeValue(forKey: key)?.cancel()
+        queue.asyncAfter(deadline: .now() + 10) { [weak self, weak connection] in
+            guard let self, let connection, self.handshakes[key] === connection else { return }
+            self.handshakes[key] = nil
+            connection.cancel()
         }
     }
 
