@@ -51,6 +51,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  aturan:
+    # Aturan isyarat tidak memakai kode Apple, jadi cukup diuji di Linux.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          swiftc IpadDisplay/TouchTranslator.swift uji/sentuhan/main.swift -o "$RUNNER_TEMP/uji-sentuhan"
+          "$RUNNER_TEMP/uji-sentuhan"
+
   uji:
     # App dijalankan di simulator iPad, dan skrip Python berperan sebagai laptop.
     if: ${{ !github.event.repository.private }}
@@ -64,7 +77,7 @@ jobs:
       - name: Build untuk simulator
         run: |
           set -euo pipefail
-          xcodebuild build -quiet -project IpadDisplay.xcodeproj -scheme IpadDisplay \
+          xcodebuild build-for-testing -quiet -project IpadDisplay.xcodeproj -scheme IpadDisplay \
             -configuration Release -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath out ONLY_ACTIVE_ARCH=NO ARCHS=arm64
       - name: Uji di simulator
@@ -74,6 +87,7 @@ jobs:
           import json, sys
           found = [d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPad Air 11")]
           print(found[-1])')
+          echo "UDID=$udid" >> "$GITHUB_ENV"
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b >/dev/null
           python3 -u uji/uji_simulator.py "$udid" out/Build/Products/Release-iphonesimulator/IpadDisplay.app || {
@@ -81,9 +95,14 @@ jobs:
             find ~/Library/Logs/DiagnosticReports -name 'IpadDisplay*' -exec head -c 6000 {} \; || true
             exit 1
           }
+      - name: Uji menyentuh layar
+        run: |
+          python3 -u uji/uji_sentuhan.py "$UDID" xcodebuild test-without-building -project IpadDisplay.xcodeproj \
+            -scheme IpadDisplay -configuration Release -destination "id=$UDID" -derivedDataPath out \
+            ONLY_ACTIVE_ARCH=NO ARCHS=arm64
 
   tautan:
-    needs: [ipa, uji]
+    needs: [ipa, aturan, uji]
     if: ${{ github.ref == 'refs/heads/main' && vars.TERBITKAN_RILIS == 'ya' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

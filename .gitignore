@@ -13,3 +13,4 @@ out/
 dist/
 xcuserdata/
 .DS_Store
+__pycache__/

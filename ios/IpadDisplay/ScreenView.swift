@@ -12,6 +12,9 @@ final class ScreenView: UIView {
         didSet { if videoSize != oldValue { setNeedsLayout() } }
     }
 
+    /// Diisi selama laptop tersambung.
+    var input: InputSender?
+
     private let video: CALayer
     private let pointer = CALayer()
     private var spot = CursorSpot()
@@ -26,6 +29,8 @@ final class ScreenView: UIView {
         layer.addSublayer(pointer)
         pointer.isHidden = true
         pointer.contentsGravity = .resize
+        isMultipleTouchEnabled = true
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover(_:))))
     }
 
     @available(*, unavailable)
@@ -51,6 +56,66 @@ final class ScreenView: UIView {
             pointer.isHidden = true
         }
     }
+
+    // MARK: Masukan
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        input?.began(touches, place)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        input?.moved(touches, event, place)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        input?.ended(touches, place)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        input?.cancelled(touches, place)
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { !send($0, down: true) }
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { !send($0, down: false) }
+        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = presses.filter { !send($0, down: false) }
+        if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+    }
+
+    private func send(_ press: UIPress, down: Bool) -> Bool {
+        guard let key = press.key, let input else { return false }
+        return input.key(key.keyCode.rawValue, down: down)
+    }
+
+    @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        input?.hovered(position(recognizer.location(in: self)))
+    }
+
+    private func place(_ touch: UITouch) -> TouchTranslator.Position {
+        position(touch.preciseLocation(in: self))
+    }
+
+    private func position(_ point: CGPoint) -> TouchTranslator.Position {
+        let area = videoArea
+        guard area.width > 0, area.height > 0 else { return .init(x: 0, y: 0, screenX: 0, screenY: 0) }
+        return .init(
+            x: min(max(Double((point.x - area.minX) / area.width), 0), 1),
+            y: min(max(Double((point.y - area.minY) / area.height), 0), 1),
+            screenX: Double(point.x), screenY: Double(point.y))
+    }
+
+    // MARK: Tata letak
 
     override func layoutSubviews() {
         super.layoutSubviews()

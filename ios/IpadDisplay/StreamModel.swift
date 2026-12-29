@@ -19,6 +19,7 @@ final class StreamModel: ObservableObject {
     private let server = LaptopServer()
     private let output = VideoOutput()
     private let pointer = PointerFeed()
+    private let input = InputSender()
     private let log: AppLog
     private var panel: LaptopServer.Panel?
     private var active = false
@@ -33,6 +34,8 @@ final class StreamModel: ObservableObject {
         server.onPicture = { output.show($0) }
         server.onCursor = { spot in pointer.put(spot) { screen.move(to: $0) } }
         server.onCursorPicture = { picture in DispatchQueue.main.async { screen.setPointer(picture) } }
+        let server = server
+        input.send = { server.sendInput($0) }
         server.onEvent = { [weak self] event in
             MainActor.assumeIsolated { self?.handle(event) }
         }
@@ -76,6 +79,7 @@ final class StreamModel: ObservableObject {
     /// iPadOS membekukan app di belakang layar, jadi laptop diberi tahu lebih dulu.
     func appWentToBackground() {
         active = false
+        input.reset()
         server.stop("sleeping")
         state = .starting
         finishPlaying()
@@ -94,9 +98,15 @@ final class StreamModel: ObservableObject {
         case let .cannotListen(why):
             log.add(why)
             state = .blocked(why)
-        case let .playing(width, height):
+        case let .playing(width, height, features):
             log.add("menerima layar laptop \(width)x\(height)")
             screen.videoSize = CGSize(width: width, height: height)
+            input.pictureSize = screen.videoSize
+            input.reset()
+            server.directInputToActive()
+            input.features = features
+            screen.input = input
+            screen.becomeFirstResponder()
             state = .playing(width: width, height: height)
             UIApplication.shared.isIdleTimerDisabled = true
         case let .stopped(why):
@@ -113,6 +123,9 @@ final class StreamModel: ObservableObject {
     private func finishPlaying() {
         UIApplication.shared.isIdleTimerDisabled = false
         report = nil
+        input.reset()
+        screen.input = nil
+        screen.resignFirstResponder()
         pointer.reset()
         screen.reset()
         output.clear()

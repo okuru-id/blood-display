@@ -17,7 +17,7 @@ final class LaptopServer {
     enum Event {
         case listening
         case cannotListen(String)
-        case playing(width: Int, height: Int)
+        case playing(width: Int, height: Int, features: LaptopFeatures)
         case stopped(String)
         case note(String)
         case report(StreamStats.Report)
@@ -43,6 +43,9 @@ final class LaptopServer {
     /// Sambungan yang gambarnya sedang diputar, dibaca dari utas pembaca.
     private let lock = NSLock()
     private var active: LaptopConnection?
+    /// Yang menerima sentuhan. Baru berganti sesudah sentuhan lama dilepas, jadi laptop yang baru
+    /// menyambung tidak menerima sisa gerak jari yang turunnya tidak pernah dilihatnya.
+    private var inputTarget: LaptopConnection?
 
     private let decoding = DispatchQueue(label: "ipad-display.dekode", qos: .userInteractive)
     /// Keduanya hanya disentuh di antrean `decoding`.
@@ -75,6 +78,15 @@ final class LaptopServer {
             listener = nil
             for connection in connections.values { connection.close(saying: ["type": reason]) }
         }
+    }
+
+    func sendInput(_ message: [String: Any]) {
+        lock.withLock { inputTarget }?.send(message)
+    }
+
+    /// Mulai sekarang sentuhan dikirim ke laptop yang layarnya sedang tampil.
+    func directInputToActive() {
+        lock.withLock { inputTarget = active }
     }
 
     private func hello() -> [String: Any] {
@@ -146,6 +158,8 @@ final class LaptopServer {
     /// Berjalan di utas pembaca milik sambungannya.
     private func received(_ message: LaptopMessage, from connection: LaptopConnection) {
         switch message {
+        case let .welcome(features):
+            connection.features = LaptopFeatures(features)
         case let .streamConfig(codec, width, height):
             takeOver(connection, codec, width, height)
         case let .video(data, capturedAt):
@@ -176,9 +190,10 @@ final class LaptopServer {
             self.askedForKeyAt = 0
         }
         _ = connection.stats.take()
+        let features = connection.features
         queue.async {
             self.startReporting(connection)
-            self.tell(.playing(width: width, height: height))
+            self.tell(.playing(width: width, height: height, features: features))
             if codec != "h264" { self.tell(.note("laptop mengirim \(codec), yang belum didukung")) }
         }
     }
@@ -224,6 +239,7 @@ final class LaptopServer {
 
     private func closed(_ connection: LaptopConnection, _ why: String) {
         let wasActive = lock.withLock { () -> Bool in
+            if inputTarget === connection { inputTarget = nil }
             guard active === connection else { return false }
             active = nil
             return true

@@ -8,6 +8,8 @@ final class LaptopConnection {
     var onClose: ((LaptopConnection, String) -> Void)?
 
     let stats = StreamStats()
+    /// Hanya disentuh di utas pembaca.
+    var features = LaptopFeatures()
 
     private let descriptor: Int32
     private let writer = DispatchQueue(label: "ipad-display.tulis", qos: .userInteractive)
