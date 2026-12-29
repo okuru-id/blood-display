@@ -2,7 +2,7 @@
 namespace ipad_display
 
 pub const USBMUXD: str = "/var/run/usbmuxd"
-/// The port iPad Display on the iPad listens on; OpenDisplay uses the same.
+/// The port iPad Display on the iPad listens on for the cable; OpenDisplay uses the same.
 pub const APP_PORT: u16 = 9000
 
 pub struct UsbDevice { pub id: u64, pub udid: str }
@@ -18,7 +18,7 @@ priv fn request(kind: str, extra: str) -> str {
 }
 
 /// One request, one reply. A usbmuxd that hangs is reported as such.
-priv fn exchange(mut p: Pipe, kind: str, extra: str, tag: u32) -> str needs { Posix } fails { Trouble } {
+priv fn exchange(mut p: Pipe, kind: str, extra: str, tag: u32, patience: u64 = 4000) -> str needs { Posix } fails { Trouble } {
     let body = request(kind, extra)
     p.out.push_u32_le(16 + body.len().to_u32())
     p.out.push_u32_le(1)
@@ -26,10 +26,10 @@ priv fn exchange(mut p: Pipe, kind: str, extra: str, tag: u32) -> str needs { Po
     p.out.push_u32_le(tag)
     p.out.push_str(body)
     let _ = p.flush()
-    if !p.fill_until(16, 4000) { fail hung() }
+    if !p.fill_until(16, patience) { fail hung() }
     let total = read_u32_le(p.inb.view_of(), 0).to_u64()
     if total < 16 || total > 1_048_576 { fail Trouble.new("usbmuxd sent a message of $total bytes") }
-    if !p.fill_until(total, 4000) { fail hung() }
+    if !p.fill_until(total, patience) { fail hung() }
     let text = std.text.from_utf8_lossy(p.inb.view_range(16, total))
     p.inb.consume(total)
     text
@@ -83,12 +83,12 @@ pub fn usb_devices(socket: str) -> Vec<UsbDevice> needs { Posix } fails { Troubl
 }
 
 /// A pipe to the app on `dev`.
-pub fn usb_connect(socket: str, dev: UsbDevice) -> Pipe needs { Posix } fails { Trouble } {
+pub fn usb_connect(socket: str, dev: UsbDevice, patience: u64 = 4000) -> Pipe needs { Posix } fails { Trouble } {
     let p = open_mux(socket)?
     // usbmuxd wants the port in network byte order.
     let port = ((APP_PORT & 255) << 8) | (APP_PORT >> 8)
     let extra = "<key>DeviceID</key><integer>${dev.id}</integer><key>PortNumber</key><integer>$port</integer>"
-    let xml = exchange(mut p, "Connect", extra, 2) catch { e => { p.close(); fail e } }
+    let xml = exchange(mut p, "Connect", extra, 2, patience) catch { e => { p.close(); fail e } }
     let code = plist_value(xml, "Number") ?? "none"
     if code == "0" { return move p }
     p.close()
@@ -111,14 +111,16 @@ pub fn usb_watch(socket: str) -> Option<Pipe> needs { Posix } {
     .Some(move p)
 }
 
-/// Whether a watched usbmuxd has announced a device on a cable.
-pub fn cable_seen(mut p: Pipe) -> bool {
+/// The device on a cable that a watched usbmuxd has announced.
+pub fn cable_seen(mut p: Pipe) -> Option<UsbDevice> {
     while p.inb.len() >= 16 {
         let total = read_u32_le(p.inb.view_of(), 0).to_u64()
-        if total < 16 || p.inb.len() < total { return false }
+        if total < 16 || p.inb.len() < total { return .None }
         let text = std.text.from_utf8_lossy(p.inb.view_range(16, total))
         p.inb.consume(total)
-        if (plist_value(text, "MessageType") ?? "") == "Attached" && (plist_value(text, "ConnectionType") ?? "") == "USB" { return true }
+        if (plist_value(text, "MessageType") ?? "") == "Attached" && (plist_value(text, "ConnectionType") ?? "") == "USB" {
+            return .Some(UsbDevice { id: std.num.parse_u64(plist_value(text, "DeviceID") ?? "") ?? 0, udid: "" })
+        }
     }
-    false
+    .None
 }

@@ -14,7 +14,7 @@ Priority: optional
 Description: use an iPad beside a GNOME laptop, as a screen or by its own
  One window, iPad Display, with two modes. As an extra screen, the iPad shows
  a virtual screen of GNOME (Wayland) through our app iPad Display on the iPad,
- over the USB cable; over the local network, for now, through OpenDisplay.
+ over the USB cable or, paired once with a code, over encrypted Wi-Fi.
  Fingers and the iPad's keyboard work on it. As its own device, the iPad takes
  the laptop's pointer and keyboard over Bluetooth when the pointer is pushed
  into the screen edge, with no app on the iPad.

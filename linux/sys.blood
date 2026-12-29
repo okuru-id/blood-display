@@ -31,6 +31,19 @@ pub extern service Posix {
     fn if_nametoindex(@ptr name: [u8]) -> u32 = "if_nametoindex"
     fn ioctl(fd: i32, request: u64, ...mut value: i32) -> i32 fails { std.os.Errno } = "ioctl"
     fn getuid() -> u32 = "getuid"
+    // c/tls.c: these stand beside the calls they take the place of. 0 = the other end is gone, below 0 = not now.
+    fn tls_make(@ptr folder: [u8], @ptr name: [u8]) -> i32 = "od_tls_make"
+    fn tls_new(fd: i32, @ptr file: [u8]) -> u64 = "od_tls_new"
+    fn tls_shake(tls: u64) -> i64 = "od_tls_shake"
+    fn tls_read(tls: u64, mut buf: [u8]) -> i64 = "od_tls_read"
+    fn tls_write(tls: u64, buf: [u8]) -> i64 = "od_tls_write"
+    fn tls_print(tls: u64, mut out: [u8]) -> i32 = "od_tls_print"
+    fn tls_own_print(tls: u64, mut out: [u8]) -> i32 = "od_tls_own_print"
+    fn tls_free(tls: u64) = "od_tls_free"
+    fn sha256(data: [u8], mut out: [u8]) -> i32 = "od_sha256"
+    fn random(mut out: [u8]) -> i32 = "od_random"
+    fn seal(key: [u8], nonce: [u8], data: [u8], mut out: [u8]) -> i64 = "od_seal"
+    fn private_write(@ptr folder: [u8], @ptr name: [u8], data: [u8]) -> i32 = "od_private_write"
 }
 
 const AF_UNIX: i32 = 1
@@ -62,8 +75,12 @@ pub struct Pipe {
     pub sent: u64
     /// The other end's IPv4 address; empty on the cable.
     pub peer: str = ""
-    /// Whether to look out for a cable during the session.
-    pub watch: bool = false
+    /// Encryption, when there is any (c/tls.c).
+    pub tls: u64 = 0
+    /// The id of the iPad at the other end, when it runs our app on Wi-Fi.
+    pub pad: str = ""
+    /// Cursor datagrams sealed so far. It lives as long as their key does, for no number may come twice.
+    pub sealed: u64 = 0
 }
 
 priv fn Pipe.of(fd: i32) -> Pipe {
@@ -119,6 +136,33 @@ pub fn open_tcp(host: str, port: u16, timeout_ms: i32) -> Pipe needs { Posix } f
     move p
 }
 
+/// Begins a connection without waiting; `tcp_ready` tells how it goes.
+pub fn start_tcp(host: str, port: u16) -> Pipe needs { Posix } fails { std.os.Errno } {
+    let addr = inet_addr(host, port)?
+    let fd = Posix.socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | O_NONBLOCK, 0)?
+    let first = try Posix.connect(fd, addr.view_of(), addr.len().to_u32())
+    if first is .Err(e) {
+        if e.code != EINPROGRESS {
+            let _ = Posix.close(fd)
+            fail std.os.Errno { code: e.code }
+        }
+    }
+    let _ = Posix.setsockopt(fd, 6, 1, [1, 0, 0, 0], 4) ?? 0
+    let p = Pipe.of(fd)
+    p.peer = host.clone()
+    move p
+}
+
+/// 1 = connected, 0 = not yet, -1 = it will not happen.
+pub fn Pipe.tcp_ready(p: Pipe) -> i32 needs { Posix } {
+    if !wait_fd(p.fd, POLLOUT, 0) { return 0 }
+    let v = Vec.filled<u8>(4, 0)
+    let n: u32 = 4
+    // SO_ERROR: how the attempt went.
+    let _ = Posix.getsockopt(p.fd, 1, 4, mut v, mut n) catch { _ => { return -1 } }
+    if read_u32_le(v, 0) == 0 { 1 } else { -1 }
+}
+
 /// Starts a connection and waits for it. Asking twice tells how the first attempt went.
 priv fn finish_connect(fd: i32, addr: [u8], timeout_ms: i32) needs { Posix } fails { std.os.Errno } {
     let first = try Posix.connect(fd, addr, addr.len().to_u32())
@@ -165,6 +209,8 @@ priv fn connect_retry(fd: i32, addr: [u8]) -> i32 needs { Posix } fails { std.os
 }
 
 pub fn Pipe.close(mut p: Pipe) needs { Posix } {
+    if p.tls != 0 { Posix.tls_free(p.tls) }
+    p.tls = 0
     if p.fd >= 0 { let _ = Posix.close(p.fd) }
     p.fd = -1
 }
@@ -186,6 +232,13 @@ pub fn Pipe.untaken(p: Pipe) -> u64 needs { Posix } {
 /// Writes what the kernel accepts now. False when the other end is gone.
 pub fn Pipe.flush(mut p: Pipe) -> bool needs { Posix } {
     while p.out_at < p.out.len() {
+        if p.tls != 0 {
+            let took = Posix.tls_write(p.tls, p.out.view_range(p.out_at, p.out.len()))
+            if took <= 0 { return took < 0 }
+            p.out_at += took.to_u64()
+            p.sent += took.to_u64()
+            continue
+        }
         let n = Posix.send(p.fd, p.out.view_range(p.out_at, p.out.len()), MSG_NOSIGNAL) catch {
             std.os.Errno { code } => {
                 if code == EINTR { continue }
@@ -203,6 +256,17 @@ pub fn Pipe.flush(mut p: Pipe) -> bool needs { Posix } {
 /// Reads what is there now into `inb`. False when the other end is gone.
 pub fn Pipe.fill(mut p: Pipe) -> bool needs { Posix } {
     let chunk = Vec.filled<u8>(65536, 0)
+    if p.tls != 0 {
+        // To the last byte: what stays behind in there wakes nobody. A farewell counts before the end it announces.
+        let got = false
+        while true {
+            let k = Posix.tls_read(p.tls, mut chunk)
+            if k == 0 { return got }
+            if k < 0 { return true }
+            p.inb.push_bytes(chunk.view_of()[0..k.to_u64()])
+            got = true
+        }
+    }
     let n = Posix.read(p.fd, mut chunk) catch {
         std.os.Errno { code } => { return code == EINTR || code == EAGAIN }
     }

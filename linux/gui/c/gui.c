@@ -212,6 +212,29 @@ uint32_t od_gui_slider_at(uint64_t slider)
     return (uint32_t)(gtk_range_get_value(GTK_RANGE((gpointer)(uintptr_t)slider)) + 0.5);
 }
 
+/* A field for `digits` digits. */
+uint64_t od_gui_code(int32_t digits, const char *name)
+{
+    GtkWidget *e = gtk_entry_new();
+    gtk_entry_set_input_purpose(GTK_ENTRY(e), GTK_INPUT_PURPOSE_DIGITS);
+    gtk_entry_set_max_length(GTK_ENTRY(e), digits + 1); /* a space in the middle is how the iPad shows it */
+    gtk_editable_set_width_chars(GTK_EDITABLE(e), digits + 1);
+    gtk_editable_set_max_width_chars(GTK_EDITABLE(e), digits + 1);
+    gtk_editable_set_alignment(GTK_EDITABLE(e), 0.5);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(e), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
+    return (uint64_t)(uintptr_t)e;
+}
+
+int64_t od_gui_typed(uint64_t field, uint8_t *text, size_t cap)
+{
+    const char *s = gtk_editable_get_text(GTK_EDITABLE((gpointer)(uintptr_t)field));
+    size_t n = strlen(s);
+    if (n > cap)
+        n = cap;
+    memcpy(text, s, n);
+    return (int64_t)n;
+}
+
 /* Waits for the next event. Returns the length of its text, cut to `cap`. */
 int64_t od_gui_next(struct od_event *out, uint8_t *text, size_t cap)
 {

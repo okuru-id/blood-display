@@ -1,3 +1,16 @@
+ipad-display (0.7.0) resolute; urgency=medium
+
+  * Wi-Fi with our own iPad app, so OpenDisplay is no longer needed. An iPad is
+    paired once with the six digits it shows; after that both ends know each
+    other's certificate and everything goes through TLS 1.3.
+  * While the cable carries the screen, Wi-Fi is kept ready: the cable can be
+    pulled and plugged in again without losing the picture or moving windows.
+  * The window pairs and forgets iPads, also while the cable is in use.
+  * Without being asked for, an iPad with OpenDisplay is no longer used once an
+    iPad is paired: that way is not encrypted.
+
+ -- ipad-display <noreply@localhost>  Tue, 29 Dec 2026 17:40:00 +0000
+
 ipad-display (0.6.0) resolute; urgency=medium
 
   * Input from our own iPad app: several fingers as on a touchscreen (pinch,

@@ -9,6 +9,10 @@ pub struct Options {
     pub via: str = "auto"
     /// Part of the iPad's name, or its id, when there are several on the network.
     pub ipad: str = ""
+    /// The folder with this laptop's key and the paired iPads.
+    pub keys: str = ""
+    /// Only this one of our iPads, by id: set when a connection is made again.
+    pub same: str = ""
     pub usbmuxd: str = "/var/run/usbmuxd"
     pub fps: u32 = 60
     /// How often GNOME may redraw the virtual screen; 0 = twice `fps`.
@@ -45,8 +49,10 @@ pub enum Outcome {
     Lost(str),
     /// The iPad said goodbye.
     Left(str),
-    /// The cable was plugged in while on Wi-Fi.
-    Cable,
+    /// The cable was plugged in while on Wi-Fi, and the app answers on it.
+    Cable(Pipe, Hello),
+    /// Another laptop has the iPad's screen now.
+    Taken,
     /// GNOME's GPU buffers cannot be read here, and why.
     NoGpu(str),
     /// The time asked for is up.
@@ -128,7 +134,14 @@ pub fn await_hello(mut link: Pipe) -> Hello needs { Posix } fails { Trouble } {
     let deadline = std.perf.now_ns() + 6_000_000_000
     while std.perf.now_ns() < deadline {
         while take_frame(mut link.inb)? is .Some(d) {
-            if parse_message(d) is .Hello(h) { return h.clone() }
+            match parse_message(d) {
+                .Hello(h) => {
+                    if link.tls != 0 && !h.id.is_empty() { link.pad = h.id.clone() }
+                    return h.clone()
+                }
+                .PairingNeeded { .. } => { fail Trouble.new(FORGOTTEN) }
+                _ => {}
+            }
         }
         if wait_fd(link.fd, POLLIN, 250) && !link.fill() {
             fail Trouble.new("the iPad closed the connection before saying hello: open iPad Display on it and keep it on screen")
@@ -200,34 +213,65 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
         fail Trouble.new("cannot connect to PipeWire: is it running in this session?")
     }
     let said = h.clone()
+    let spare = Spare.none()
+    // The connection left behind, kept until the iPad has heard of the new one.
+    let old = Pipe.none()
     let r = try {
         let end = Outcome.Done
         while true {
             put_json(mut link.out, welcome(o.fingers))
             put_json(mut link.out, "{\"type\":\"streamConfig\",\"codec\":\"$codec\",\"width\":$w,\"height\":$t,\"framesPerSecond\":$fps}")
             Stop.catch_them(1)
-            let one = if link.flush() {
-                stream_loop(mut link, mut bus, mut screen, mut enc, pw, o, said, w, t, fps, stop_at)?
+            let told = link.flush()
+            old.close()
+            let one = if told {
+                stream_loop(mut link, mut spare, mut bus, mut screen, mut enc, pw, o, said, w, t, fps, stop_at)?
             } else {
                 Outcome.Lost("the iPad closed the connection")
             }
             // Nobody is there any more to let go of what was held.
             screen.let_go(mut bus)
             Stop.catch_them(0)
-            let why = match one {
-                .Lost(why) => why.clone(),
-                .Cable => "the cable is plugged in, moving to it",
-                _ => {
-                    end = move one
+            let why = match move one {
+                .Lost(why) => move why,
+                .Cable(p, n) => {
+                    say("connection: the cable is in, moving to it")
+                    std.mem.swap(mut old, mut link)
+                    link = move p
+                    let s = stream_size(n, o.size, fps)
+                    if s.0 != w || s.1 != t {
+                        end = .Resized(move n)
+                        break
+                    }
+                    said = move n
+                    continue
+                }
+                other => {
+                    end = move other
                     break
                 }
             }
+            if spare.stand == .Ready && link.peer.is_empty() {
+                say("connection: $why; going on over Wi-Fi")
+                link.close()
+                let (p, n) = spare.take()
+                link = move p
+                let s = stream_size(n, o.size, fps)
+                if s.0 != w || s.1 != t {
+                    end = .Resized(move n)
+                    break
+                }
+                said = move n
+                continue
+            }
             say("connection: $why; the screen stays for 10 s")
             let heard = tell(o, state_event("reconnecting", why))
+            let same = if link.tls != 0 { link.pad.clone() } else { said.id.clone() }
             link.close()
+            spare.drop()
             // The window is gone: nobody waits for the iPad to come back.
             if !heard { break }
-            let again = redial(o)
+            let again = redial(o, same)
             match move again {
                 .None => {
                     end = .Left(move why)
@@ -248,6 +292,8 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
         }
         move end
     }
+    old.close()
+    spare.drop()
     Pw.close(pw)
     screen.stop(mut bus)
     bus.pipe.close()
@@ -255,9 +301,11 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
     r?
 }
 
-/// Tries for 10 s to reach the iPad again.
-priv fn redial(o: Options) -> Option<(Pipe, Hello)> needs { Posix, std.sys.Stdio, std.sys.Clock, std.sys.Fs } {
+/// Tries for 10 s to reach the iPad again: the same one, where its id is known.
+priv fn redial(asked: Options, same: str) -> Option<(Pipe, Hello)> needs { Posix, std.sys.Stdio, std.sys.Clock, std.sys.Fs } {
     let until = std.perf.now_ns() + 10_000_000_000
+    let o = asked.clone()
+    o.same = same.clone()
     while std.perf.now_ns() < until {
         std.sys.Clock.sleep(std.time.millis(300))
         let r = try greet(o, true)
@@ -290,9 +338,9 @@ priv fn send_cursor(mut link: Pipe, mut path: CursorPath, pw: u64, ev: u32, w: u
 }
 
 priv fn stream_loop(
-    mut link: Pipe, mut bus: Bus, mut screen: Screen, mut enc: Encoder, pw: u64, o: Options, h: Hello,
+    mut link: Pipe, mut spare: Spare, mut bus: Bus, mut screen: Screen, mut enc: Encoder, pw: u64, o: Options, h: Hello,
     w: u32, t: u32, fps: u32, stop_at: u64,
-) -> Outcome needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock } fails { Trouble } {
+) -> Outcome needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Fs } fails { Trouble } {
     let start = std.perf.now_ns()
     let radio = !link.peer.is_empty()
     let tm = Timings.new(start)
@@ -324,7 +372,10 @@ priv fn stream_loop(
     enc.set_rate(rate.bps)
     let path = CursorPath.new()
     defer { path.close() }
-    if radio { path.offer(link.peer, h.cursor_port) }
+    if radio { path.offer(link, h) }
+    // Our app on the cable says which iPad it is when its Wi-Fi is on.
+    let pad = h.id.clone()
+    if !radio && o.via == "auto" { spare.want(pad, o.keys) }
     let tcp = tcp_state(if radio { link.fd } else { -1 })
     let resent = tcp.resent
     // When the bytes now in the queue were put there; 0 = the queue is empty.
@@ -337,9 +388,14 @@ priv fn stream_loop(
     let made = Pw.pictures(pw)
     let mux = Pipe.none()
     defer { mux.close() }
+    // The app on a cable that was just plugged in, asked while this connection goes on.
+    let cabled = Pipe.none()
+    defer { cabled.close() }
+    let cabled_by: u64 = 0
     let delay = ""
     let hello_told = false
-    let next_mux = if link.watch { start } else { NEVER }
+    // A cable plugged in later is better than any radio, unless Wi-Fi was asked for by name.
+    let next_mux = if radio && o.via == "auto" && o.host.is_empty() { start } else { NEVER }
     let fds: [PollFd; 5] = [
         PollFd { fd: Pw.fd(pw), events: POLLIN, revents: 0 },
         PollFd { fd: link.fd, events: POLLIN, revents: 0 },
@@ -373,7 +429,7 @@ priv fn stream_loop(
         if (ev & EV_ENDED) != 0 && Pw.map_failed(pw) != 0 { return .NoGpu(pw_why(pw)) }
         if (ev & EV_ENDED) != 0 { fail Trouble.new("the picture stream ended: ${pw_why(pw)}") }
         if (ev & (EV_CURSOR | EV_SPRITE)) != 0 && !o.cursor_in_video { send_cursor(mut link, mut path, pw, ev, w, t, mut tm) }
-        path.settle(now, w, t)
+        path.settle(mut link, now, w, t)
         if (ev & EV_FRAME) != 0 {
             let f = FrameInfo {}
             if Pw.frame(pw, mut f) == 1 {
@@ -401,10 +457,13 @@ priv fn stream_loop(
                         screen.let_go(mut bus)
                         let s = stream_size(n, o.size, fps)
                         if s.0 != w || s.1 != t { return .Resized(n.clone()) }
-                        if radio { path.offer(link.peer, n.cursor_port) }
+                        if radio { path.offer(link, n) } else if o.via == "auto" {
+                            pad = n.id.clone()
+                            spare.want(pad, o.keys)
+                        }
                         put_json(mut link.out, welcome(o.fingers))
                     }
-                    .Ping(echo) => put_json(mut link.out, "{\"type\":\"pong\",\"t\":$echo,\"mt\":${fixed(wall_ms(), 3)}}"),
+                    .Ping(echo) => put_json(mut link.out, pong(echo)),
                     .Touch { phase, x, y } => {
                         screen.point(mut bus, x, y)
                         if phase == "began" { screen.press(mut bus, true) }
@@ -422,7 +481,13 @@ priv fn stream_loop(
                         delay = raw_field(std.json.Cursor.new(s), "e2e50") ?? ""
                     }
                     .Gone(why) => { return .Left("the iPad says it is $why") }
+                    .Replaced => { return .Taken }
+                    .Unpaired => {
+                        if link.tls != 0 { drop_known(o.keys, std.enc.hex_str(link.print_of()))? }
+                        return .Left(FORGOTTEN)
+                    }
                     .Other(kind) => if o.verbose { say("ipad: ignored '$kind'") },
+                    _ => {}
                 }
             }
         }
@@ -432,15 +497,53 @@ priv fn stream_loop(
                 if m.kind == 3 && o.verbose { say("gnome: ${m.error}") }
             }
         }
-        // A cable that appears is better than any radio.
         if (fds[4].revents & (POLLIN | POLLHUP | POLLERR)) != 0 {
-            let alive = mux.fill()
-            if cable_seen(mut mux) { return .Cable }
-            if !alive {
-                mux.close()
-                fds[4].fd = -1
-                next_mux = now + 3_000_000_000
+            if cabled.fd >= 0 {
+                let alive = cabled.fill()
+                while (take_frame(mut cabled.inb) ?? .None) is .Some(d) {
+                    if parse_message(d) is .Hello(n) {
+                        // Another iPad may be charging here.
+                        if link.pad.is_empty() || n.id.is_empty() || n.id == link.pad {
+                            let p = Pipe.none()
+                            std.mem.swap(mut p, mut cabled)
+                            return .Cable(move p, n.clone())
+                        }
+                        alive = false
+                        cabled_by = now + 60_000_000_000
+                        break
+                    }
+                }
+                if !alive {
+                    cabled.close()
+                    fds[4].fd = -1
+                    next_mux = std.num.max(cabled_by, now + 3_000_000_000)
+                }
+            } else {
+                let alive = mux.fill()
+                if cable_seen(mut mux) is .Some(dev) {
+                    mux.close()
+                    fds[4].fd = -1
+                    next_mux = now + 2_000_000_000
+                    // Not there yet is common: the iPad needs a moment after the plug.
+                    let got = try usb_connect(o.usbmuxd, dev, 300)
+                    if move got is .Ok(p) {
+                        let _ = p.set_nonblocking() catch { _ => {} }
+                        cabled = move p
+                        cabled_by = now + 3_000_000_000
+                        fds[4].fd = cabled.fd
+                        next_mux = NEVER
+                    }
+                } else if !alive {
+                    mux.close()
+                    fds[4].fd = -1
+                    next_mux = now + 3_000_000_000
+                }
             }
+        }
+        if cabled.fd >= 0 && now > cabled_by {
+            cabled.close()
+            fds[4].fd = -1
+            next_mux = now + 5_000_000_000
         }
         if now >= next_mux {
             next_mux = now + 3_000_000_000
@@ -451,6 +554,10 @@ priv fn stream_loop(
             }
         }
         if !link.flush() { return .Lost("the iPad closed the connection") }
+        if spare.step(now, o.fingers) {
+            say("wifi: ready to take over from the cable")
+            if !tell(o, "{\"ev\":\"wifi\"}") { return .Done }
+        }
 
         // What the other end took since the last look, and whether there was anything to take.
         let untaken = link.untaken()
@@ -562,7 +669,9 @@ priv fn stream_loop(
 
         if have && !hello_told {
             hello_told = true
-            if !tell(o, "{\"ev\":\"connected\",\"way\":\"${if radio { "wifi" } else { "usb" }}\",\"width\":$w,\"height\":$t}") { return .Done }
+            // On the cable, with Wi-Fi on in the app but not paired: that is worth offering.
+            let fresh_pad = !radio && !pad.is_empty() && !known_id(known_pads(o.keys), pad)
+            if !tell(o, "{\"ev\":\"connected\",\"way\":\"${if radio { "wifi" } else { "usb" }}\",\"width\":$w,\"height\":$t,\"pair\":\"${if fresh_pad { pad.replace("\"", "") } else { "" }}\"}") { return .Done }
         }
         if !located && have {
             located = screen.locate(mut bus, w, t)?
@@ -579,8 +688,12 @@ priv fn stream_loop(
             put_json(mut link.out, "{\"type\":\"ping\",\"netDrops\":${tm.waited}}")
             if now > heard && now - heard > 6_000_000_000 { return .Lost("the iPad has been silent for 6 s") }
         }
+        // Our app says something every second, and with another way at hand there is no use in waiting.
+        if spare.stand == .Ready && now > heard + 3_000_000_000 { return .Lost("the cable has gone quiet") }
         if now >= next_report {
             next_report = now + 2_000_000_000
+            // It may have been paired meanwhile.
+            if !radio && o.via == "auto" && spare.stand == .Off { spare.want(pad, o.keys) }
             let secs = (now - tm.since).to_f64() / 1.0e9
             let facts = "{\"ev\":\"stats\",\"fps\":${per(tm.fresh, secs)},\"mbps\":${fixed(tm.bytes.to_f64() * 8.0 / 1.0e6 / secs, 1)},\"delay\":${if delay.is_empty() { "0" } else { delay }},\"held\":${if tm.offered == 0 { 0 } else { tm.waited * 100 / tm.offered }}}"
             if !tell(o, facts) { return .Done }

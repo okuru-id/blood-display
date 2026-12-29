@@ -1,4 +1,4 @@
-.TH IPAD-DISPLAY 1 "December 2026" "ipad-display 0.6.0"
+.TH IPAD-DISPLAY 1 "December 2026" "ipad-display 0.7.0"
 .SH NAME
 ipad-display \- use an iPad as a second GNOME screen, or with this laptop's pointer
 .SH SYNOPSIS
@@ -9,6 +9,12 @@ ipad-display \- use an iPad as a second GNOME screen, or with this laptop's poin
 .br
 .B ipad-display list
 .br
+.B ipad-display pair
+[\fB\-\-ipad\fR \fINAME\fR]
+.br
+.B ipad-display forget
+[\fINAME\fR]
+.br
 .B ipad-display-gui
 .SH DESCRIPTION
 .B ipad-display-gui
@@ -18,10 +24,16 @@ with this laptop's pointer and keyboard, which
 does. Closing the window leaves its icon in the system tray. The rest of this page is about the command.
 .PP
 Creates a virtual screen in GNOME (Wayland) and streams it to an iPad that runs
-the app iPad Display (over Wi-Fi, for now, OpenDisplay). Without options it uses the cable, and the local network
-when no iPad is on a cable. Ctrl+C stops it and removes the screen.
+the app iPad Display. Without options it uses the cable, and a paired iPad on
+the local network when none is on a cable. While the cable carries the screen,
+Wi-Fi is kept ready to take over. Ctrl+C stops it and removes the screen.
 .PP
-The stream is not encrypted: over Wi-Fi, use it only on a network you trust.
+For Wi-Fi,
+.B ipad-display pair
+asks once for the six digits that the iPad shows. From then on both ends know
+each other's certificate, and everything between them is encrypted. An iPad
+with the app OpenDisplay works over Wi-Fi without pairing and without
+encryption: use that only on a network you trust.
 .SH OPTIONS
 Run
 .B ipad-display \-\-help
@@ -34,7 +46,7 @@ use only that way
 which iPad on the network, by part of its name
 .TP
 .BI \-\-host " ADDRESS"
-an IPv4 address, without looking for the iPad
+an IPv4 address, without looking for the iPad; with :9000 behind it, to the app OpenDisplay
 .TP
 .BI \-\-position " SIDE"
 left or right of the other screens
@@ -47,6 +59,10 @@ highest video rate, 40 by default
 .TP
 .BI \-\-size " F"
 picture size as a share of the panel, 0.25 to 1
+.SH FILES
+.TP
+.I ~/.config/ipad-display/wifi
+this laptop's key and the paired iPads, readable by you only
 .SH SEE ALSO
 .BR ipad-control (1),
 /usr/share/doc/ipad-display/README.md

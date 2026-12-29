@@ -87,18 +87,24 @@ pub struct CursorPath {
     /// How often the last place is still to be said again: a lost datagram at the end of a movement
     /// would leave the pointer short.
     echoes: u64
+    /// Our app's key for these datagrams; empty = sent in the clear, as OpenDisplay takes them.
+    key: Vec<u8>
 }
 
 pub fn CursorPath.new() -> CursorPath {
-    CursorPath { fd: -1, to: std.bytes.Bytes.new(), seq: 0, acked: false, first: 0, last: CursorInfo {}, last_at: 0, echoes: 0 }
+    CursorPath { fd: -1, to: std.bytes.Bytes.new(), seq: 0, acked: false, first: 0, last: CursorInfo {}, last_at: 0, echoes: 0, key: [] }
 }
 
-/// Starts using `port` at `peer`, or stops when `port` is 0.
-pub fn CursorPath.offer(mut c: CursorPath, peer: str, port: u16) needs { Posix } {
-    if c.fd >= 0 && port != 0 { return }
+/// Starts using the port that `h` offers, or stops when there is none. Beside an encrypted connection
+/// nothing leaves in the clear.
+pub fn CursorPath.offer(mut c: CursorPath, link: Pipe, h: Hello) needs { Posix } {
+    let secret = link.tls != 0
+    let port = if secret && h.cursor_key.len() != 32 { 0 } else { h.cursor_port }
+    if c.fd >= 0 && port != 0 && (!secret || c.key == h.cursor_key) { return }
     c.close()
-    if peer.is_empty() || port == 0 { return }
-    c.to = inet_addr(peer, port) catch { _ => { return } }
+    if link.peer.is_empty() || port == 0 { return }
+    c.key = if secret { h.cursor_key.clone() } else { [] }
+    c.to = inet_addr(link.peer, port) catch { _ => { return } }
     c.fd = open_udp() catch { _ => { return } }
     // Expedited forwarding: Wi-Fi puts these few bytes ahead of ordinary traffic.
     let _ = Posix.setsockopt(c.fd, 0, 1, [184, 0, 0, 0], 4) ?? 0
@@ -116,6 +122,33 @@ pub fn CursorPath.confirm(mut c: CursorPath) { if c.fd >= 0 { c.acked = true } }
 
 pub fn CursorPath.name(c: CursorPath) -> str { if c.fd >= 0 && c.acked { "udp" } else { "tcp" } }
 
+/// Sends one datagram, sealed where the iPad gave a key: number, sealed text, tag.
+priv fn CursorPath.post(c: CursorPath, mut link: Pipe, text: str) needs { Posix } {
+    if c.key.len() == 0 {
+        let _ = Posix.sendto(c.fd, std.bytes.of_str(text), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
+        return
+    }
+    link.sealed += 1
+    if sealed(c.key, link.sealed, text) is .Some(d) {
+        let _ = Posix.sendto(c.fd, d.view_of(), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
+    }
+}
+
+/// `text` as datagram number `count`.
+pub fn sealed(key: Vec<u8>, count: u64, text: str) -> Option<std.bytes.Bytes> needs { Posix } {
+    let nonce = std.bytes.Bytes.new()
+    nonce.push_u32_be(0)
+    nonce.push_u32_be((count >> 32).to_u32())
+    nonce.push_u32_be((count & 4_294_967_295).to_u32())
+    let out = Vec.filled<u8>(text.len() + 16, 0)
+    let n = Posix.seal(key, nonce.view_of(), std.bytes.of_str(text), mut out)
+    if n <= 0 { return .None }
+    let d = std.bytes.Bytes.new()
+    d.push_bytes(nonce.view_range(4, 12))
+    d.push_bytes(out)
+    .Some(move d)
+}
+
 /// Sends one position.
 pub fn CursorPath.send(mut c: CursorPath, mut link: Pipe, at: CursorInfo, w: u32, t: u32) needs { Posix } {
     let now = std.perf.now_ns()
@@ -124,7 +157,7 @@ pub fn CursorPath.send(mut c: CursorPath, mut link: Pipe, at: CursorInfo, w: u32
     let text = cursor_message(at, w, t, c.seq)
     if c.fd >= 0 {
         if c.first == 0 { c.first = now }
-        let _ = Posix.sendto(c.fd, std.bytes.of_str(text), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
+        c.post(mut link, text)
         c.last = at
         c.last_at = now
         c.echoes = 2
@@ -133,12 +166,12 @@ pub fn CursorPath.send(mut c: CursorPath, mut link: Pipe, at: CursorInfo, w: u32
 }
 
 /// Says the last position again when the pointer has come to rest.
-pub fn CursorPath.settle(mut c: CursorPath, now: u64, w: u32, t: u32) needs { Posix } {
+pub fn CursorPath.settle(mut c: CursorPath, mut link: Pipe, now: u64, w: u32, t: u32) needs { Posix } {
     if c.echoes == 0 || c.fd < 0 || now < c.last_at + 40_000_000 { return }
     c.echoes -= 1
     c.last_at = now
     c.seq += 1
-    let _ = Posix.sendto(c.fd, std.bytes.of_str(cursor_message(c.last, w, t, c.seq)), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
+    c.post(mut link, cursor_message(c.last, w, t, c.seq))
 }
 
 const NM: str = "org.freedesktop.NetworkManager"

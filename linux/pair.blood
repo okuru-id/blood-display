@@ -1,0 +1,299 @@
+/// Pairing with our app: the iPad shows six digits, a person types them here, and both ends learn whether
+/// the other saw the same digits and the same two certificates.
+///
+/// The scheme is the passkey entry of Bluetooth LE Secure Connections (Core Specification, volume 3, part
+/// H, 2.3.5.6.3): one bit of the code a round, each end bound to its bit before the other shows its own.
+/// Somebody in the middle has other certificates and must guess every bit; the code cannot be tried out
+/// later, or anywhere else.
+namespace ipad_display
+
+const ROUNDS: u64 = 20
+
+/// What one end commits to in round `i`: `role` is 'L' for the laptop and 'P' for the iPad.
+pub fn commitment(role: u8, i: u64, bit: u64, laptop: [u8], pad: [u8], nonce: [u8]) -> str needs { Posix } {
+    let b = std.bytes.Bytes.new()
+    b.push_str("ipad-display pair 1")
+    b.push_bytes([0, role, i.to_u8(), bit.to_u8()])
+    b.push_bytes(laptop)
+    b.push_bytes(pad)
+    b.push_bytes(nonce)
+    let out = Vec.filled<u8>(32, 0)
+    if Posix.sha256(b.view_of(), mut out) != 1 { return "" }
+    std.enc.hex_str(out)
+}
+
+pub fn code_bit(code: u64, i: u64) -> u64 { (code >> i) & 1 }
+
+/// Six digits, spaces allowed between them.
+pub fn read_code(s: str) -> Option<u64> {
+    let n: u64 = 0
+    let digits: u64 = 0
+    for c in std.bytes.of_str(s) {
+        if c == ' ' || c == '\t' || c == '\r' { continue }
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+        digits += 1
+        if digits > 6 { return .None }
+    }
+    if digits == 6 { .Some(n) } else { .None }
+}
+
+/// Compares without telling by its time where the first difference is.
+priv fn same(a: str, b: str) -> bool {
+    let x = std.bytes.of_str(a)
+    let y = std.bytes.of_str(b)
+    if x.len() != y.len() || x.len() == 0 { return false }
+    let d: u8 = 0
+    for i in 0..x.len() { d = d | (x[i] ^ y[i]) }
+    d == 0
+}
+
+/// The next message, or why there is none.
+priv fn next_message(mut p: Pipe, timeout_ms: u64) -> FromPad needs { Posix } fails { Trouble } {
+    let deadline = std.perf.now_ns() + timeout_ms * 1_000_000
+    while std.perf.now_ns() < deadline {
+        if take_frame(mut p.inb)? is .Some(d) { return parse_message(d) }
+        if wait_fd(p.fd, POLLIN, 100) && !p.fill() { fail Trouble.new("the iPad closed the connection") }
+    }
+    fail Trouble.new("the iPad did not answer")
+}
+
+/// What became of a try.
+@derive(std.Eq, std.Show)
+pub enum Tried {
+    /// Both sides agree; the id is what the iPad calls itself, empty when it did not say.
+    Paired(str),
+    WrongCode,
+    /// The iPad shows no code, or stopped showing it.
+    Closed,
+}
+
+priv fn refused(why: str) -> Tried { if why == "code" { .WrongCode } else { .Closed } }
+
+/// One try with one code. The iPad's fingerprint is kept when, and only when, all rounds fit.
+pub fn try_code(mut p: Pipe, folder: str, code: u64, laptop: str, seen: Pad) -> Tried needs { Posix, std.sys.Fs } fails { Trouble } {
+    let own = Vec.filled<u8>(32, 0)
+    let theirs = p.print_of()
+    if Posix.tls_own_print(p.tls, mut own) != 1 || theirs.len() != 32 { fail Trouble.new("the encrypted connection has no certificates") }
+    put_json(mut p.out, "{\"type\":\"pairStart\",\"v\":1,\"name\":${quoted(laptop)}}")
+    if !p.flush() { fail Trouble.new("the iPad closed the connection") }
+    while true {
+        match next_message(mut p, 5000)? {
+            .PairReady => break,
+            .PairFailed(why) => { return refused(why) }
+            .PairCommit { .. } | .PairOpen { .. } => { fail Trouble.new("the iPad answered out of turn") }
+            _ => {}
+        }
+    }
+    for i in 0..ROUNDS {
+        let bit = code_bit(code, i)
+        let nonce = Vec.filled<u8>(32, 0)
+        if Posix.random(mut nonce) != 1 { fail Trouble.new("no random numbers") }
+        let mine = commitment('L', i, bit, own, theirs, nonce)
+        put_json(mut p.out, "{\"type\":\"pairCommit\",\"i\":$i,\"c\":\"$mine\"}")
+        if !p.flush() { fail Trouble.new("the iPad closed the connection") }
+        let promised = match next_message(mut p, 5000)? {
+            .PairCommit { i: at, c } if at == i => c,
+            .PairFailed(why) => { return refused(why) }
+            _ => { fail Trouble.new("the iPad answered out of turn") }
+        }
+        put_json(mut p.out, "{\"type\":\"pairOpen\",\"i\":$i,\"n\":\"${std.enc.hex_str(nonce)}\"}")
+        if !p.flush() { fail Trouble.new("the iPad closed the connection") }
+        let shown = match next_message(mut p, 5000)? {
+            .PairOpen { i: at, n } if at == i => std.enc.hex_decode_vec(n) catch { std.Malformed { .. } => [] },
+            .PairFailed(why) => { return refused(why) }
+            _ => { fail Trouble.new("the iPad answered out of turn") }
+        }
+        if shown.len() != 32 || !same(commitment('P', i, bit, own, theirs, shown), promised) {
+            put_json(mut p.out, "{\"type\":\"pairFailed\",\"why\":\"code\"}")
+            let _ = p.flush()
+            return .WrongCode
+        }
+    }
+    let k = Known { id: seen.id.clone(), print: std.enc.hex_str(theirs), name: seen.name.clone() }
+    remember(folder, k)?
+    put_json(mut p.out, "{\"type\":\"pairDone\"}")
+    if !p.flush() { fail Trouble.new("the iPad closed the connection") }
+    // The iPad's hello says that it has kept us too.
+    let id = seen.id.clone()
+    while true {
+        let m = next_message(mut p, 5000) catch { _ => { break } }
+        match m {
+            .Hello(h) => {
+                if !h.id.is_empty() {
+                    id = h.id.clone()
+                    k.id = h.id.clone()
+                    remember(folder, k)?
+                }
+                break
+            }
+            .PairFailed(why) => {
+                drop_known(folder, k.print)?
+                return refused(why)
+            }
+            _ => {}
+        }
+    }
+    .Paired(move id)
+}
+
+/// Whether the iPad shows a code now. An iPad that knows this laptop says hello instead.
+priv fn shows_code(o: Options, at: Pad) -> bool needs { Posix, std.sys.Fs } fails { Trouble } {
+    let p = open_tls(o.keys, at.ip, at.port, 3000)?
+    let m = next_message(mut p, 3000) catch { e => { p.close(); fail e } }
+    // It knows us; whether we know it is what counts here.
+    let ours = m is .Hello(_) && known_print(known_pads(o.keys), std.enc.hex_str(p.print_of())) is .Some(_)
+    p.close()
+    if ours { fail Trouble.new(ALREADY) }
+    if m is .PairingNeeded { open } { return open }
+    // Forgotten here and remembered there: only a try can tell.
+    true
+}
+
+const ALREADY: str = "this iPad is paired already"
+
+/// The iPad to pair with: the address given, or one of ours on the network.
+priv fn pairing_target(o: Options) -> Option<Pad> needs { Posix, std.sys.Fs } fails { Trouble } {
+    if !o.host.is_empty() {
+        let at = host_port(o.host, WIFI_PORT)
+        return .Some(Pad { name: "iPad", ip: at.0, port: at.1, id: "", ours: true })
+    }
+    let mine: Vec<Pad> = []
+    for p in find_pads(o.ipad, 2500)? { if p.ours { mine.push(p.clone()) } }
+    pick_pad(mine, o.ipad)
+}
+
+/// This computer's name, as the iPad will list it.
+priv fn laptop_name() -> str needs { std.sys.Fs } {
+    let s = one_line(std.sys.Fs.read_text("/proc/sys/kernel/hostname") catch { _ => "laptop" })
+    if s.len() > 64 || s.is_empty() { "laptop" } else { s }
+}
+
+/// Finds an iPad, waits for its code, and pairs. Everything it needs from a person comes as lines on
+/// standard input.
+pub fn pair_pad(o: Options) needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let until = std.perf.now_ns() + 180_000_000_000
+    let told = ""
+    let used: Option<u64> = .None
+    let typed = std.bytes.Bytes.new()
+    while std.perf.now_ns() < until {
+        let found = pairing_target(o)?
+        let step = "search"
+        let detail = ""
+        if found is .Some(at) {
+            let open = shows_code(o, at) catch {
+                e => {
+                    if e.what == ALREADY {
+                        say("${at.name} is paired already")
+                        let _ = tell(o, pair_event("paired", at.name, at.id))
+                        return
+                    }
+                    detail = e.what.clone()
+                    false
+                }
+            }
+            step = if open { "code" } else { "page" }
+            if step != told {
+                told = step.clone()
+                say(if open { "type the six digits that ${at.name} shows, then press Enter:" } else { "on ${at.name}, open iPad Display and tap 'Pasangkan laptop'${if detail.is_empty() { "" } else { " ($detail)" }}" })
+                if !tell(o, pair_event(step, at.name, at.id)) { return }
+            }
+            if open {
+                let line = typed_line(mut typed, 150_000) catch { e => { fail e } }
+                let Some(code) = read_code(line) else {
+                    say("that is not a code of six digits")
+                    let _ = tell(o, pair_event("wrong", at.name, at.id))
+                    told = ""
+                    continue
+                }
+                if used is .Some(old) && old == code {
+                    say("this code has been used: type the new one")
+                    let _ = tell(o, pair_event("used", at.name, at.id))
+                    told = ""
+                    continue
+                }
+                used = .Some(code)
+                let p = open_tls(o.keys, at.ip, at.port, 4000)?
+                let r = try try_code(mut p, o.keys, code, laptop_name(), at)
+                p.close()
+                match move r {
+                    .Err(e) => { fail e }
+                    .Ok(.Paired(id)) => {
+                        say("paired with ${at.name}")
+                        let _ = tell(o, pair_event("paired", at.name, id))
+                        return
+                    }
+                    .Ok(.WrongCode) => {
+                        say("the code does not fit; the iPad shows a new one")
+                        let _ = tell(o, pair_event("wrong", at.name, at.id))
+                    }
+                    .Ok(.Closed) => say("the iPad stopped pairing"),
+                }
+                told = ""
+                continue
+            }
+        } else if told != step {
+            told = step.clone()
+            say("looking for an iPad with iPad Display open and Wi-Fi on in it")
+            if !tell(o, pair_event("search", "", "")) { return }
+        }
+        // The window closing standard input means that nobody waits for this any more.
+        if wait_fd(0, POLLIN, 1500) { let _ = typed_line(mut typed, 0) catch { _ => { return } } }
+    }
+    fail Trouble.new("no iPad was paired within 3 minutes")
+}
+
+pub fn pair_event(step: str, name: str, id: str) -> str { "{\"ev\":\"pair\",\"step\":\"$step\",\"name\":${quoted(name)},\"id\":${quoted(id)}}" }
+
+/// One line from standard input.
+priv fn typed_line(mut have: std.bytes.Bytes, timeout_ms: u64) -> str needs { Posix } fails { Trouble } {
+    let deadline = std.perf.now_ns() + timeout_ms * 1_000_000
+    loop {
+        let end = std.bytes.find_byte(have, 0, have.len(), '\n')
+        if end < have.len() {
+            let line = std.text.from_utf8_lossy(have.view_range(0, end))
+            have.consume(end + 1)
+            return line
+        }
+        let now = std.perf.now_ns()
+        let left = if now < deadline { ((deadline - now) / 1_000_000 + 1).to_i32() } else { 0 }
+        if !wait_fd(0, POLLIN, left) {
+            if std.perf.now_ns() >= deadline { fail Trouble.new("no code was typed") }
+            continue
+        }
+        let chunk = Vec.filled<u8>(256, 0)
+        let n = Posix.read(0, mut chunk) ?? 0
+        if n <= 0 { fail Trouble.new("pairing needs a terminal to type the code in") }
+        have.push_bytes(chunk.view_of()[0..n.to_u64()])
+        if have.len() > 1024 { have.clear() }
+    }
+}
+
+/// Forgets a paired iPad, and tells it so when it is there.
+pub fn forget(o: Options) needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
+    let list = known_pads(o.keys)
+    let want = lower(o.ipad)
+    let hit: Option<Known> = .None
+    for k in list {
+        if hit is .None && (want.is_empty() || lower(k.id) == want || lower(k.name).contains(want)) { hit = .Some(k.clone()) }
+    }
+    let Some(k) = hit else { fail Trouble.new(if list.len() == 0 { "no iPad is paired" } else { "no paired iPad is called '${o.ipad}'" }) }
+    if want.is_empty() && list.len() > 1 { fail Trouble.new("several iPads are paired: say which one") }
+    let told = try {
+        for p in find_pads(k.id, 1500)? {
+            if !p.ours || p.id != k.id { continue }
+            let link = dial_secure(o.keys, p.ip, p.port, k.id, 1500)?
+            let r = try next_message(mut link, 1500)
+            if r is .Ok(.Hello(_)) {
+                put_json(mut link.out, "{\"type\":\"unpair\"}")
+                let _ = link.flush()
+                // Until the iPad has read it.
+                let _ = wait_fd(link.fd, POLLIN, 500)
+            }
+            link.close()
+        }
+    }
+    let _ = told
+    drop_known(o.keys, k.print)?
+    say("forgot ${k.name}")
+}

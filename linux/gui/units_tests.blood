@@ -15,7 +15,7 @@ test "choices survive being stored" {
 
 test "the list of iPads is read" {
     let some = read_pads("{\"ev\":\"pads\",\"list\":[{\"way\":\"wifi\",\"id\":\"A\",\"name\":\"iPad \\\"K\\\"\",\"ip\":\"10.0.0.2:9000\"}]}")
-    assert some == .Some([Pad { way: "wifi", id: "A", name: "iPad \"K\"", ip: "10.0.0.2:9000" }])
+    assert some == .Some([Pad { way: "wifi", id: "A", name: "iPad \"K\"", ip: "10.0.0.2:9000", app: "" }])
     assert read_pads("{\"ev\":\"stats\"}") == .None
     assert pad_words(Pad { way: "usb", id: "", name: "iPad", ip: "" }, true).len() == 0
 }
@@ -42,4 +42,13 @@ test "the tray offers what can be done now" {
 test "a long reason is cut" {
     assert brief("odd\nmore") == "odd" && brief("") == ""
     assert brief(std.text.join(Vec.filled<str>(25, "é"), " ")).ends_with("é é …")
+}
+
+test "an iPad is asked for by what is certain" {
+    let ours = Pad { way: "wifi", id: "ab12", name: "iPad", ip: "" }
+    let other = Pad { way: "wifi", id: "X", name: "iPad K", ip: "", app: "OpenDisplay" }
+    assert pad_words(ours, false) == ["--ipad", "ab12"] && pad_words(ours, true) == ["--wifi", "--ipad", "ab12"]
+    assert pad_words(other, false) == ["--ipad", "iPad K"]
+    assert read_pads("{\"ev\":\"pads\",\"list\":[],\"paired\":[{\"id\":\"ab12\",\"name\":\"iPad\"}]}", "paired") == .Some([Pad { way: "", id: "ab12", name: "iPad", ip: "" }])
+    assert six_digits("123 456") == "123456" && six_digits("12345") == "" && six_digits("12345x") == ""
 }

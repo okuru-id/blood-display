@@ -18,6 +18,9 @@ pub struct Hello {
     pub hevc: bool = false
     /// UDP port that takes cursor positions; 0 = none.
     pub cursor_port: u16 = 0
+    /// Our app: which iPad this is, and the key for cursor datagrams on this connection.
+    pub id: str = ""
+    pub cursor_key: Vec<u8> = []
 }
 
 @derive(std.Eq, std.Show)
@@ -38,6 +41,16 @@ pub enum FromPad {
     Gone(str),
     /// Cursor datagrams arrive.
     CursorAck,
+    /// Another connection has the iPad's screen now.
+    Replaced,
+    /// The iPad forgot this laptop.
+    Unpaired,
+    /// It does not know this laptop; `open` when it shows a code.
+    PairingNeeded { open: bool },
+    PairReady,
+    PairCommit { i: u64, c: str },
+    PairOpen { i: u64, n: str },
+    PairFailed(str),
     Other(str),
 }
 
@@ -77,6 +90,13 @@ pub fn parse_message(d: [u8]) -> FromPad {
         "stats" => .Stats(std.text.from_utf8_lossy(d)),
         "cursorAck" => .CursorAck,
         "sleeping" | "closing" => .Gone(move kind),
+        "replaced" => .Replaced,
+        "unpaired" => .Unpaired,
+        "pairingNeeded" => .PairingNeeded { open: (raw_field(c, "open") ?? "") == "true" },
+        "pairReady" => .PairReady,
+        "pairCommit" => .PairCommit { i: counted(number(c, "i", -1.0)), c: c.str_or("c", "") ?? "" },
+        "pairOpen" => .PairOpen { i: counted(number(c, "i", -1.0)), n: c.str_or("n", "") ?? "" },
+        "pairFailed" => .PairFailed(c.str_or("why", "") ?? ""),
         _ => .Other(move kind),
     }
 }
@@ -123,6 +143,8 @@ priv fn parse_hello(c: std.json.Cursor) -> Hello {
     h.max_fps = number(c, "displayMaxFrameRate", 60.0).to_u32()
     let port = number(c, "cursorPort", 0.0)
     if port >= 1.0 && port <= 65535.0 { h.cursor_port = port.to_u16() }
+    h.id = c.str_or("id", "") ?? ""
+    h.cursor_key = std.enc.base64_decode_vec(c.str_or("cursorKey", "") ?? "", .Standard) catch { std.Malformed { .. } => [] }
     h.max_w = number(c, "maxEncodeWide", 0.0).to_u32()
     h.max_h = number(c, "maxEncodeHigh", 0.0).to_u32()
     if (c.opt_field("panel") ?? .None) is .Some(p) {
