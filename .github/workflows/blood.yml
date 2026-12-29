@@ -1,0 +1,45 @@
+name: blood
+# Membuat app iPad tanpa tanda tangan. Tidak ada kunci atau akun Apple di sini:
+# tanda tangan terjadi di laptop, lewat ios/scripts/pasang.sh.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["ios/blood-core/**", ".github/workflows/blood.yml", "!**.md", "!ios/scripts/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ipad-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blood:
+    name: Library Blood untuk iPad (percobaan)
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-26
+    timeout-minutes: 20
+    continue-on-error: true
+    env:
+      BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-macos-arm64.tar.gz
+      BLOOD_SHA256: d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pasang Blood
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "$BLOOD_URL"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/blood.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/blood"
+          tar xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Uji dan build library
+        working-directory: ios/blood-core
+        run: |
+          set -euo pipefail
+          blood --version
+          blood test
+          blood build . --release --target ios-arm64 --emit staticlib --emit-header padcore.h -o libpadcore.a
+          lipo -info libpadcore.a
+          nm -g libpadcore.a 2>/dev/null | grep ' T _pad_frame_len'

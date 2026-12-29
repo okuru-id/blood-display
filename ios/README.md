@@ -17,10 +17,10 @@ git clone https://github.com/zhlynn/zsign ~/code/zsign
 (cd ~/code/zsign/build/linux && make clean && make)
 sudo install "$(find ~/code/zsign -name zsign -type f -perm -u+x | head -1)" /usr/local/bin/zsign
 gh auth login
-pymobiledevice3 amfi reveal-developer-mode
+~/.local/bin/pymobiledevice3 amfi reveal-developer-mode
 ```
 
-Lalu nyalakan Developer Mode di iPad, di Settings > Privacy & Security.
+Buka terminal baru supaya `pymobiledevice3` dikenali, lalu nyalakan Developer Mode di iPad, di Settings > Privacy & Security.
 
 Setiap build baru, dari folder repo ini dan dengan iPad tercolok dan tidak terkunci:
 
