@@ -33,12 +33,29 @@ time.sleep(8)
 frames, playing = pictures("tegak"), True
 
 
-def play():
+def play(laptop):
     while playing and laptop.closed is None:
         try:
             laptop.play(frames, 0.75)
         except OSError:
             return
+
+
+def fingers(messages):
+    """Memainkan ulang `touches`. Hasilnya kesalahan yang di laptop bisa menghentikan GNOME Shell."""
+    down, wrong = set(), []
+    for m in messages:
+        if m.get("cancel"):
+            down.clear()
+        for p in m.get("points", []):
+            if (p["phase"] == "down") == (p["id"] in down):
+                wrong.append(p)
+            (down.discard if p["phase"] == "up" else down.add)(p["id"])
+    return wrong, down
+
+
+def downs(got):
+    return sum(p["phase"] == "down" for m in got for p in m.get("points", []))
 
 
 def take(kinds, last, seconds=60):
@@ -58,7 +75,7 @@ def take(kinds, last, seconds=60):
 
 
 laptop.config(1640, 2360)
-threading.Thread(target=play, daemon=True).start()
+threading.Thread(target=play, args=(laptop,), daemon=True).start()
 laptop.got.clear()
 ANY = ("touch", "scroll", "click", "touches", "key")
 up = lambda got: got[-1].get("phase") == "ended"
@@ -85,6 +102,34 @@ laptop.config(1640, 2360, ["multitouch"])
 raw = take(ANY, lambda got: sum(p["phase"] == "up" for m in got for p in m.get("points", [])) >= 2)
 points = [p for m in raw for p in m.get("points", [])]
 check("multitouch: dua jari sampai apa adanya", {m["type"] for m in raw} == {"touches"} and sorted(p["id"] for p in points if p["phase"] == "down") == [0, 1], raw)
+
+everything = list(raw)
+held = take(ANY, lambda got: downs(got) == 1)
+laptop.config(1640, 2360, ["multitouch"])
+freed = take(ANY, lambda got: got[-1].get("cancel"), 5)
+check("gambar dimulai ulang saat jari menempel: jarinya dilepas", bool(freed), freed)
+again = take(ANY, lambda got: downs(got) and got[-1]["points"][-1]["phase"] == "up")
+check("ketukan berikutnya utuh", downs(again) == 1, again)
+everything += held + freed + again
+check("tidak ada jari yang turun dua kali", fingers(everything) == ([], set()), fingers(everything))
+
+take(ANY, lambda got: downs(got) == 1)
+second = Laptop()
+second.wait("hello")
+second.config(1640, 2360, ["multitouch"])
+threading.Thread(target=play, args=(second,), daemon=True).start()
+laptop = second
+again = take(ANY, lambda got: downs(got) and got[-1].get("points", [{}])[-1].get("phase") == "up")
+check("menyambung ulang saat jari menempel: laptop baru hanya melihat ketukan utuh", downs(again) == 1 and fingers(again) == ([], set()), again)
+
+held = take(ANY, lambda got: downs(got) == 1)
+subprocess.run(["xcrun", "simctl", "launch", sys.argv[1], "com.apple.Preferences"], check=True, capture_output=True)
+end = time.time() + 10
+while time.time() < end and laptop.closed is None:
+    time.sleep(0.05)
+last = [m for m in laptop.got if m["type"] in (*ANY, "sleeping")]
+check("app ke belakang layar saat jari menempel: dilepas, lalu pamit",
+      last[-1:] == [{"type": "sleeping"}] and fingers(held + last) == ([], set()), last)
 
 code = test.wait(120)
 playing = False

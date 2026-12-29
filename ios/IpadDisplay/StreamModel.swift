@@ -102,7 +102,7 @@ final class StreamModel: ObservableObject {
             log.add("menerima layar laptop \(width)x\(height)")
             screen.videoSize = CGSize(width: width, height: height)
             input.pictureSize = screen.videoSize
-            input.features = features
+            input.begin(features)
             screen.input = input
             screen.becomeFirstResponder()
             state = .playing(width: width, height: height)

@@ -26,5 +26,15 @@ final class UjiSentuhan: XCTestCase {
         sleep(2)
         app.windows.firstMatch.twoFingerTap()
         sleep(2)
+        // Selama jari menempel, skrip laptop memulai ulang gambar, menyambung ulang, lalu memindahkan
+        // app ke belakang layar.
+        for _ in 0..<2 {
+            point(0.4, 0.4).press(forDuration: 3)
+            sleep(3)
+            point(0.6, 0.6).tap()
+            sleep(3)
+        }
+        point(0.4, 0.4).press(forDuration: 3)
+        sleep(1)
     }
 }

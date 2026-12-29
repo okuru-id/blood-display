@@ -20,9 +20,7 @@ struct LaptopFeatures: Equatable {
 @MainActor
 final class InputSender {
     var send: (([String: Any]) -> Void)?
-    var features = LaptopFeatures() {
-        didSet { if features != oldValue { reset() } }
-    }
+    private(set) var features = LaptopFeatures()
     var pictureSize = CGSize(width: 1, height: 1) {
         didSet {
             translator.pictureWidth = Double(pictureSize.width)
@@ -36,6 +34,13 @@ final class InputSender {
     private var pressedKeys: Set<Int> = []
     private var decision: Task<Void, Never>?
 
+    /// Gambar baru dimulai. Yang masih menempel dilepas dulu dengan cara lama, karena laptop tidak boleh
+    /// melihat jari yang sama turun dua kali: GNOME Shell berhenti karenanya.
+    func begin(_ features: LaptopFeatures) {
+        reset()
+        self.features = features
+    }
+
     // MARK: Jari dan Pencil
 
     func began(_ touches: Set<UITouch>, _ place: (UITouch) -> TouchTranslator.Position) {
@@ -47,7 +52,7 @@ final class InputSender {
                 sendPencil("down", touch, place(touch))
                 continue
             }
-            guard pencil == nil else { continue }
+            guard pencil == nil, numbers[ObjectIdentifier(touch)] == nil else { continue }
             let number = (0...).first { !numbers.values.contains($0) } ?? 0
             numbers[ObjectIdentifier(touch)] = number
             if features.multitouch {
@@ -111,7 +116,8 @@ final class InputSender {
     /// Mengirim kode tombol USB HID, jadi susunan hurufnya ditentukan laptop. Hasilnya: apakah tombolnya diambil.
     func key(_ usage: Int, down: Bool) -> Bool {
         guard features.keys else { return false }
-        if down { pressedKeys.insert(usage) } else { pressedKeys.remove(usage) }
+        let changed = down ? pressedKeys.insert(usage).inserted : pressedKeys.remove(usage) != nil
+        guard changed else { return true }
         send?(["type": "key", "usage": usage, "down": down])
         return true
     }
