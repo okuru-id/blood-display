@@ -1,10 +1,18 @@
 # iPad Display (app iPad)
 
-App iPad untuk menjadikan iPad layar kedua Linux. Versi 0.1.0 baru app kosong: menampilkan ukuran panel, refresh yang terukur, dan catatan, untuk menguji rantai build dan pasang tanpa Mac.
+App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). Versi 0.2.0 menampilkan layar laptop lewat kabel: video H.264, penunjuk mouse terpisah, ikut berputar, dan menyambung ulang sendiri. Sentuhan dan Wi-Fi belum ada.
+
+## Pakai
+
+Buka iPad Display di iPad, colok kabel, lalu tekan **Sambungkan** di iPad Display pada laptop. Tutup app OpenDisplay dulu, karena keduanya memakai port yang sama. Nyalakan "Tampilkan angka saat tersambung" untuk melihat fps dan jeda di pojok layar.
+
+App hanya mendengarkan di alamat lokal iPad, yang dicapai lewat kabel. Perangkat lain di Wi-Fi tidak bisa menyambung.
 
 ## Build
 
 GitHub Actions membuat `IpadDisplay.ipa` tanpa tanda tangan setiap ada perubahan di `main`. Build hanya jalan selama repo ini publik, supaya tidak memotong jatah menit.
+
+Job `uji` menjalankan app di simulator iPad, dengan `uji/uji_simulator.py` sebagai laptop. Skrip itu mengirim video dan kursor, lalu memeriksa warna di tangkapan layar, sambung ulang, data rusak, dan app yang ke belakang layar. `uji/*.h264` adalah gambar uji buatan ffmpeg.
 
 ## Pasang lewat kabel dari Ubuntu
 
@@ -52,7 +60,8 @@ pymobiledevice3 crash pull ./crash
 
 | Folder | Isi |
 |---|---|
-| `IpadDisplay/` | app dalam Swift |
+| `IpadDisplay/` | app dalam Swift; bentuk pesannya di `Protokol.swift` |
+| `uji/` | uji di simulator |
 | `blood-core/` | percobaan inti protokol dalam Blood; belum dipakai app |
 | `scripts/pasang.sh` | unduh, tanda tangani, dan pasang lewat kabel |
 | `scripts/tandatangani.sh` | tanda tangan di GitHub untuk pasang lewat tautan |
