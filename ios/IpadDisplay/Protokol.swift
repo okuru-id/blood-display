@@ -22,6 +22,8 @@ struct CursorPicture {
 enum LaptopMessage {
     /// Gambar H.264 dalam bentuk Annex B, dan jam laptop (ms) saat gambarnya diambil.
     case video(Data, capturedAt: Double?)
+    /// Salam laptop, bersama kemampuan tambahan yang diterimanya.
+    case welcome(features: [String])
     case streamConfig(codec: String, width: Int, height: Int)
     case cursor(CursorSpot)
     case cursorPicture(CursorPicture)
@@ -54,6 +56,8 @@ enum Wire {
     private static func parseJSON(_ data: Data) -> LaptopMessage {
         guard let message = object(data), let kind = message["type"] as? String else { return .other("?") }
         switch kind {
+        case "welcome":
+            return .welcome(features: message["features"] as? [String] ?? [])
         case "streamConfig":
             return .streamConfig(codec: message["codec"] as? String ?? "h264",
                                  width: Int(clamped(number(message["width"]) ?? 0, 0, 16384)),

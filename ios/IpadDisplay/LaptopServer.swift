@@ -17,7 +17,7 @@ final class LaptopServer {
     enum Event {
         case listening
         case cannotListen(String)
-        case playing(width: Int, height: Int)
+        case playing(width: Int, height: Int, features: LaptopFeatures)
         case stopped(String)
         case note(String)
         case report(StreamStats.Report)
@@ -75,6 +75,11 @@ final class LaptopServer {
             listener = nil
             for connection in connections.values { connection.close(saying: ["type": reason]) }
         }
+    }
+
+    /// Mengirim ke laptop yang layarnya sedang tampil.
+    func send(_ message: [String: Any]) {
+        lock.withLock { active }?.send(message)
     }
 
     private func hello() -> [String: Any] {
@@ -146,6 +151,8 @@ final class LaptopServer {
     /// Berjalan di utas pembaca milik sambungannya.
     private func received(_ message: LaptopMessage, from connection: LaptopConnection) {
         switch message {
+        case let .welcome(features):
+            connection.features = LaptopFeatures(features)
         case let .streamConfig(codec, width, height):
             takeOver(connection, codec, width, height)
         case let .video(data, capturedAt):
@@ -176,9 +183,10 @@ final class LaptopServer {
             self.askedForKeyAt = 0
         }
         _ = connection.stats.take()
+        let features = connection.features
         queue.async {
             self.startReporting(connection)
-            self.tell(.playing(width: width, height: height))
+            self.tell(.playing(width: width, height: height, features: features))
             if codec != "h264" { self.tell(.note("laptop mengirim \(codec), yang belum didukung")) }
         }
     }
