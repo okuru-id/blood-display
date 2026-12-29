@@ -27,7 +27,7 @@ Setiap build baru, dari folder repo ini dan dengan iPad tercolok dan tidak terku
 ios/scripts/pasang.sh ~/folder-kunci
 ```
 
-Folder itu berisi satu `.p12` dan satu `.mobileprovision`. Simpan di luar repo ini. Password diminta di terminal dan tidak disimpan. App ID di profil harus mencakup `com.kurob.ipaddisplay`.
+Folder itu berisi satu `.mobileprovision`, ditambah `.key` dan sertifikatnya (`.cer` atau `.pem`), atau satu `.p12`. Simpan di luar repo ini. Kalau `.key` ada dan tidak dikunci password, `.p12` tidak dipakai. Kalau tidak, password `.p12` diminta di terminal dan tidak disimpan. App ID di profil harus mencakup `com.kurob.ipaddisplay`.
 
 ## Pasang lewat tautan (mati)
 
