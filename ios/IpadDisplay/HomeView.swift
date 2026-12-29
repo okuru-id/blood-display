@@ -58,6 +58,9 @@ struct HomeView: View {
             }
             .navigationTitle("iPad Display")
         }
+        .sheet(isPresented: Binding { stream.pairingCode != nil } set: { if !$0 { stream.closePairing() } }) {
+            PairingView().environmentObject(stream)
+        }
         .confirmationDialog("Tutup app dengan crash uji?", isPresented: $askingToCrash, titleVisibility: .visible) {
             Button("Buat crash", role: .destructive) { fatalError("Crash uji dari tombol") }
             Button("Batal", role: .cancel) {}
