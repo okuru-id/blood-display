@@ -17,11 +17,11 @@
   <a href="#install">Install</a> · <a href="#getting-started">Getting started</a> · <a href="#status-and-limits">Status and limits</a> · <a href="#building-from-source">Building from source</a> · <a href="#license">License</a>
 </p>
 
-![The Blood Display window on the laptop: choosing an iPad, connected, and iPad control mode](docs/jendela.png)
+![The Blood Display window on the laptop: choosing an iPad, connected, and iPad control mode](docs/window.png)
 
 <p align="center"><sub>The Blood Display window on the laptop, with example iPad names and numbers.</sub></p>
 
-Blood Display is a program on the laptop and an app on the iPad. The two connect directly, with no server in between. The laptop window and the iPad app are in Indonesian for now, so this page gives button names as they appear, with their meaning.
+Blood Display is a program on the laptop and an app on the iPad. The two connect directly, with no server in between. Both are in English and Indonesian, and follow the language of the laptop and the iPad.
 
 ## Features
 
@@ -103,12 +103,14 @@ With a free account, the app stops opening [after 7 days](https://developer.appl
 ## Getting started
 
 1. Open **Blood Display** on the iPad and on the laptop.
-2. Plug the iPad into the laptop, then press **Sambungkan** (connect) on the laptop.
+2. Plug the iPad into the laptop, then press **Connect** on the laptop.
 3. Arrange the screens in the Blood Display window or in Settings > Displays.
 
-**Without the cable:** turn on **Sambungan Wi-Fi** (Wi-Fi connection) in the iPad app, press **Pasangkan** (pair) on the laptop, tap **Pasangkan laptop** (pair a laptop) on the iPad, then type its 6-digit code on the laptop. You only do this once.
+**Without the cable:** turn on **Wi-Fi connection** in the iPad app, press **Pair** on the laptop, tap **Pair a laptop** on the iPad, then type its 6-digit code on the laptop. You only do this once.
 
-**iPad control:** choose **Kendali iPad** (iPad control) on the laptop, press **Pasangkan iPad** (pair an iPad), then tap your laptop's name in Settings > Bluetooth on the iPad. After that, press **Nyalakan** (turn on) and push the pointer into the edge of the screen to cross over. **Super+Shift+Esc** always brings it back to the laptop.
+**iPad control:** choose **iPad control** on the laptop, press **Pair an iPad**, then tap your laptop's name in Settings > Bluetooth on the iPad. After that, press **Turn on** and push the pointer into the edge of the screen to cross over. **Super+Shift+Esc** always brings it back to the laptop.
+
+**Language:** both follow the language of the system, Indonesian when that is set and English for everything else. After changing it in Ubuntu, log out and in again. On the iPad, the app can also have a language of its own, in its page in Settings, when the iPad has more than one language.
 
 If something does not work, `blood-display doctor` checks your laptop without changing anything. Changes in each version are in the [changelog](CHANGELOG.md).
 

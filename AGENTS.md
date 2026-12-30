@@ -3,7 +3,10 @@
 Blood Display menjadikan iPad layar kedua laptop Linux. `linux/` berisi program laptop (Blood dan C), `ios/` app iPad (Swift). Baca `linux/README.md` atau `ios/README.md` sebelum mengubah kodenya. Bahasanya:
 
 - `README.md` dan `CHANGELOG.md` berbahasa Inggris dan dilihat orang lebih dulu. `README.id.md` dan `CHANGELOG.id.md` adalah pasangannya dalam bahasa Indonesia. Setiap perubahan masuk ke keduanya dalam commit yang sama.
-- `install.sh` dan perintah di terminal berbahasa Inggris. Jendela di laptop, app iPad, dokumentasi lain, dan pesan commit berbahasa Indonesia.
+- Jendela di laptop dan app iPad tampil dalam bahasa Inggris dan Indonesia. Teks baru selalu ditulis dalam keduanya, dengan istilah yang sama di jendela, app, dan README:
+  - di `linux/gui/`, keduanya berdampingan: `l.t("Connect", "Sambungkan")`;
+  - di `ios/`, kodenya memuat teks Inggris (`Text("Connect")` atau `String(localized: "...")`), dan terjemahannya ada di `Localizable.xcstrings`. `uji/uji_terjemahan.py` gagal kalau ada yang belum diterjemahkan.
+- `install.sh`, perintah di terminal, dan pesan antara laptop dan iPad berbahasa Inggris. Dokumentasi lain dan pesan commit berbahasa Indonesia.
 
 Repo ini publik. Jangan menulis nama tim atau perusahaan, ID perangkat, sertifikat, kunci, alamat jaringan, atau data pribadi di berkas, commit, maupun changelog.
 
@@ -99,7 +102,7 @@ Isi contoh di atas karangan. Pakai hanya bagian yang ada isinya, dengan nama per
 Aturannya:
 
 - Kedua bahasa memuat fakta yang sama, dengan versi, tanggal, bagian, urutan, dan jumlah butir yang sama. Terjemahkan maknanya, bukan kata per kata. Kalau keduanya berbeda, periksa lagi diff-nya dan betulkan yang salah; jangan menganggap salah satunya pasti benar.
-- Nama tombol di jendela dan app tetap seperti di layar. Di teks Inggris, tambahkan artinya: **Sambungkan** (connect).
+- Sebut nama tombol seperti di layar dalam bahasa itu: **Connect** di teks Inggris, **Sambungkan** di teks Indonesia.
 - Tulis untuk pemakai, bukan pengembang. Sebut apa yang ia lihat atau bisa lakukan, bukan nama berkas, fungsi, atau commit. Sebut perintah dan tombol persis seperti tampil di layar.
 - Satu butir satu perubahan, dalam satu baris, paling banyak dua kalimat pendek. Gabungkan beberapa commit untuk hal yang sama.
 - Lewatkan perapian kode, uji, workflow, dan dokumentasi, kecuali pemakai merasakannya.

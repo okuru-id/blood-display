@@ -4,6 +4,22 @@ English · [Bahasa Indonesia](CHANGELOG.id.md)
 
 Every change to Blood Display that its users will notice, newest version first. How to write it is in [AGENTS.md](AGENTS.md#menulis-changelog).
 
+## 0.9.0 (2026-12-30)
+
+Blood Display in English and Indonesian.
+
+### Action needed
+
+- Reinstall the iPad app, because the English text needs app 0.5.0. The pairing and settings stay.
+
+### Added
+
+- **Two languages:** the laptop window, its tray icon and notifications, and the iPad app are now in English and Indonesian. They follow the language of the laptop and the iPad: Indonesian where that is set, English everywhere else.
+
+### Not yet tested
+
+- The iPad app in both languages has only been tried in a simulator, and the laptop window only in a test session of GNOME.
+
 ## 0.8.0 (2026-12-30)
 
 First public release.

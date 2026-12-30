@@ -4,7 +4,7 @@ App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`lin
 
 ## Pakai
 
-Buka Blood Display di iPad, colok kabel, lalu tekan **Sambungkan** di Blood Display pada laptop. Tutup app OpenDisplay dulu, karena keduanya memakai port yang sama. Nyalakan "Tampilkan angka saat tersambung" untuk melihat fps dan jeda di pojok layar.
+Buka Blood Display di iPad, colok kabel, lalu tekan **Sambungkan** di Blood Display pada laptop. Tutup app OpenDisplay dulu, karena keduanya memakai port yang sama. Nyalakan "Tampilkan angka saat tersambung" untuk melihat fps dan jeda di pojok layar. App-nya berbahasa Indonesia atau Inggris, mengikuti bahasa iPad.
 
 | Isyarat | Di laptop |
 |---|---|
@@ -31,7 +31,7 @@ Lewat kabel, app hanya mendengarkan di alamat lokal iPad, yang tidak bisa dicapa
 
 GitHub Actions membuat `IpadDisplay.ipa` tanpa tanda tangan setiap ada perubahan di `main`. Build hanya jalan selama repo ini publik, supaya tidak memotong jatah menit.
 
-Job `uji` menjalankan app di simulator iPad, dengan `uji/uji_simulator.py` sebagai laptop. Skrip itu mengirim video dan kursor, lalu memeriksa warna di tangkapan layar, sambung ulang, data rusak, dan app yang ke belakang layar. `uji/uji_wifi.py` menyambung sebagai laptop asing, laptop dengan kode salah, dan laptop yang terpasang, lalu mencabut "kabel" di tengah pemakaian. `uji/sentuhan/` menguji aturan isyarat, dan `UjiSentuhan/` bersama `uji/uji_sentuhan.py` menyentuh layar simulator lalu memeriksa pesan yang sampai ke laptop. `uji/*.h264` adalah gambar uji buatan ffmpeg.
+Job `uji` menjalankan app di simulator iPad, dengan `uji/uji_simulator.py` sebagai laptop. Skrip itu mengirim video dan kursor, lalu memeriksa warna di tangkapan layar, sambung ulang, data rusak, dan app yang ke belakang layar. `uji/uji_wifi.py` menyambung sebagai laptop asing, laptop dengan kode salah, dan laptop yang terpasang, lalu mencabut "kabel" di tengah pemakaian. `uji/sentuhan/` menguji aturan isyarat, dan `UjiSentuhan/` bersama `uji/uji_sentuhan.py` menyentuh layar simulator lalu memeriksa pesan yang sampai ke laptop. `uji/uji_terjemahan.py` memastikan semua teks ada dalam kedua bahasa, dan `testPasangkan` membuka app dalam tiap bahasa. `uji/*.h264` adalah gambar uji buatan ffmpeg.
 
 ## Pasang lewat kabel dari Ubuntu
 

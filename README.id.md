@@ -21,7 +21,7 @@
 
 <p align="center"><sub>Jendela Blood Display di laptop, dengan nama iPad dan angka contoh.</sub></p>
 
-Blood Display terdiri dari program di laptop dan app di iPad. Keduanya tersambung langsung, tanpa server di tengah. Jendela di laptop dan app di iPad berbahasa Indonesia.
+Blood Display terdiri dari program di laptop dan app di iPad. Keduanya tersambung langsung, tanpa server di tengah. Keduanya tersedia dalam bahasa Indonesia dan Inggris, mengikuti bahasa laptop dan iPad.
 
 ## Fitur
 
@@ -109,6 +109,8 @@ Dengan akun gratis, app berhenti bisa dibuka [setelah 7 hari](https://developer.
 **Tanpa kabel:** nyalakan **Sambungan Wi-Fi** di app iPad, tekan **Pasangkan** di laptop, ketuk **Pasangkan laptop** di iPad, lalu ketik kode 6 angkanya di laptop. Cukup sekali.
 
 **Kendali iPad:** pilih **Kendali iPad** di laptop, tekan **Pasangkan iPad**, lalu ketuk nama laptopmu di Settings > Bluetooth di iPad. Setelah itu tekan **Nyalakan** dan dorong kursor ke tepi layar untuk menyeberang. **Super+Shift+Esc** selalu mengembalikannya ke laptop.
+
+**Bahasa:** keduanya mengikuti bahasa sistem, Indonesia kalau itu yang dipilih dan Inggris untuk bahasa lainnya. Sesudah menggantinya di Ubuntu, keluar dari sesi lalu masuk lagi. Di iPad, app ini juga bisa diberi bahasa sendiri, di halamannya di Settings, kalau iPad-nya memakai lebih dari satu bahasa.
 
 Kalau ada yang tidak jalan, `blood-display doctor` memeriksa laptopmu tanpa mengubah apa pun. Penjelasan lengkapnya di [`linux/README.md`](linux/README.md), dan perubahan tiap versi di [CHANGELOG.id.md](CHANGELOG.id.md).
 

@@ -4,6 +4,22 @@
 
 Semua perubahan Blood Display yang terasa oleh pemakainya, versi terbaru di atas. Cara menulisnya ada di [AGENTS.md](AGENTS.md#menulis-changelog).
 
+## 0.9.0 (2026-12-30)
+
+Blood Display dalam bahasa Inggris dan Indonesia.
+
+### Perlu dilakukan
+
+- Pasang ulang app iPad, karena teks Inggrisnya butuh app 0.5.0. Pasangan dan pengaturannya tetap ada.
+
+### Baru
+
+- **Dua bahasa:** jendela di laptop, ikon tray dan notifikasinya, serta app iPad sekarang berbahasa Inggris dan Indonesia. Bahasanya mengikuti laptop dan iPad: Indonesia kalau itu yang dipilih, dan Inggris untuk yang lain.
+
+### Belum teruji
+
+- App iPad dalam kedua bahasa baru dicoba di simulator, dan jendela di laptop baru di sesi uji GNOME.
+
 ## 0.8.0 (2026-12-30)
 
 Rilis pertama untuk umum.

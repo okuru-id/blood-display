@@ -33,6 +33,9 @@ Hanya satu mode yang jalan pada satu waktu. Menutup jendela meninggalkan ikonnya
 menyambung, memutus, ganti mode, dan **Keluar**. Di Ubuntu ikon itu tampil lewat ekstensi AppIndicator bawaan. Tanpa tray,
 menutup jendela tidak memutus yang sedang jalan, dan aplikasinya berhenti kalau tidak ada yang jalan.
 
+Jendelanya berbahasa Indonesia atau Inggris, mengikuti bahasa Ubuntu. Untuk mencoba yang satunya: `LANGUAGE=en blood-display-gui`
+atau `LANGUAGE=id blood-display-gui`, sesudah menekan **Keluar** di ikon tray.
+
 Dari terminal:
 
 ```sh
@@ -184,7 +187,7 @@ packaging/build-deb.sh        # butuh dpkg-dev
 | `c/pw.c` | shim C: PipeWire memakai callback dan fungsi inline di header |
 | `c/av.c` | shim C: isi struct FFmpeg yang letaknya berubah antar versi |
 | `layout.blood` | letak layar iPad di samping layar lain |
-| `gui/` | jendela aplikasi: logika dalam Blood, GTK dan libadwaita lewat FFI, `gui/c/gui.c` untuk callback, `gui/c/tray.c` untuk ikon tray |
+| `gui/` | jendela aplikasi: logika dalam Blood, GTK dan libadwaita lewat FFI, `gui/words.blood` untuk bahasa Inggris dan Indonesia, `gui/c/gui.c` untuk callback, `gui/c/tray.c` untuk ikon tray |
 | `control/` | program `ipad-control`: Bluetooth lewat BlueZ, tepi layar lewat GNOME, proses penjaga. Disalin dari sumbernya sendiri dengan `packaging/take-control.sh`, tanpa perubahan |
 | `packaging/` | paket .deb |
 | `tests/` | iPad tiruan, sumber gambar GPU tiruan, dan sesi GNOME tanpa layar |

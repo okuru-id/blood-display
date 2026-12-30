@@ -3,7 +3,7 @@
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display
 
-const USAGE: str = "blood-display 0.8.0: use an iPad as a second GNOME screen
+const USAGE: str = "blood-display 0.9.0: use an iPad as a second GNOME screen
 
 The iPad runs our app Blood Display, over the cable or over Wi-Fi. For Wi-Fi, pair it once.
 
