@@ -17,7 +17,7 @@
   <a href="#install">Install</a> · <a href="#getting-started">Getting started</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="#status-and-limits">Status and limits</a> · <a href="#building-from-source">Building from source</a> · <a href="#license">License</a>
 </p>
 
-![The Blood Display window on the laptop: choosing an iPad, connected, and iPad control mode](docs/window.png)
+![The Blood Display window on the laptop: choosing an iPad, connected, and Blood control mode](docs/window.png)
 
 <p align="center"><sub>The Blood Display window on the laptop, with example iPad names and numbers.</sub></p>
 
@@ -28,7 +28,7 @@ Blood Display is a program on the laptop and an app on the iPad or Android devic
 - **Extra screen.** The iPad becomes a second GNOME screen, at the iPad's full resolution and aiming for 60 frames per second.
 - **Cable or Wi-Fi.** Wi-Fi is paired once with a 6-digit code, and everything is then encrypted (TLS 1.3). If the cable is unplugged, the picture moves to Wi-Fi without moving your windows.
 - **Touch and iPad keyboard.** Tap, drag, pinch and scroll on the iPad, and type with a keyboard attached to it.
-- **iPad control.** The laptop's pointer and keyboard cross over to the iPad through Bluetooth, with no app on the iPad.
+- **Blood control.** The laptop's pointer and keyboard cross over to the iPad through Bluetooth, with no app on the iPad.
 - **Graphics card encoding.** Uses NVENC on NVIDIA cards, and x264 on other laptops.
 
 ## Requirements
@@ -127,7 +127,7 @@ Over Wi-Fi it works like the iPad: turn on **Wi-Fi connection** in the app, pres
 
 **Without the cable:** turn on **Wi-Fi connection** in the iPad app, press **Pair** on the laptop, tap **Pair a laptop** on the iPad, then type its 6-digit code on the laptop. You only do this once.
 
-**iPad control:** choose **iPad control** on the laptop, press **Pair an iPad**, then tap your laptop's name in Settings > Bluetooth on the iPad. After that, press **Turn on** and push the pointer into the edge of the screen to cross over. **Super+Shift+Esc** always brings it back to the laptop.
+**Blood control:** choose **Blood control** on the laptop, press **Pair an iPad**, then tap your laptop's name in Settings > Bluetooth on the iPad. After that, press **Turn on** and push the pointer into the edge of the screen to cross over. **Super+Shift+Esc** always brings it back to the laptop.
 
 **Language:** both follow the language of the system, Indonesian when that is set and English for everything else. After changing it in Ubuntu, log out and in again. On the iPad, the app can also have a language of its own, in its page in Settings, when the iPad has more than one language.
 
@@ -179,7 +179,7 @@ Blood Display is still experimental.
 | Part | Tried on |
 |---|---|
 | Extra screen over the cable | a real iPad; the Android emulator over `adb forward` |
-| iPad control through Bluetooth | a real iPad; its pointer speed setting only in simulation |
+| Blood control through Bluetooth | a real iPad; its pointer speed setting only in simulation |
 | Wi-Fi, touch and iPad keyboard | the iPad simulator and a simulated iPad, not yet a real iPad |
 | Android app (cable, touch) | the Android emulator, not yet a real Android device |
 

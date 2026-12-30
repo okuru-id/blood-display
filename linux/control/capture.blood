@@ -101,7 +101,7 @@ pub fn Capture.start(mut c: Capture) needs { Posix, Ei } fails { Trouble } {
     let m = c.bus.ask(IC, c.session, IC_SESSION, "ConnectToEIS", "", Wr.new())?
     if m.fd < 0 { fail Trouble.new("GNOME gave no input connection") }
     c.ei = Ei.new_receiver(0)
-    Ei.configure_name(c.ei, std.bytes.of_str("ipad-control\0"))
+    Ei.configure_name(c.ei, std.bytes.of_str("blood-control\0"))
     if Ei.setup_fd(c.ei, m.fd) != 0 { fail Trouble.new("libei cannot use GNOME's input connection") }
     c.ei_fd = Ei.get_fd(c.ei)
 }

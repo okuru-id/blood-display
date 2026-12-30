@@ -109,10 +109,10 @@ jobs:
           apt-get update -q
           apt-get install -y -q ./dist/*.deb >/tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
           dpkg -s blood-display | grep -E '^(Status|Version):'
-          for program in blood-display blood-display-gui ipad-control; do
+          for program in blood-display blood-display-gui blood-control; do
             if ldd "/usr/bin/$program" | grep 'not found'; then exit 1; fi
           done
-          ipad-control --help | head -1
+          blood-control --help | head -1
           # Tanpa GNOME dan iPad, doctor pasti gagal di bagian itu; yang dicek di sini FFmpeg-nya.
           blood-display doctor >/tmp/doctor.log 2>&1 || true
           cat /tmp/doctor.log

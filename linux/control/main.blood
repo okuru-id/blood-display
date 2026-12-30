@@ -1,15 +1,15 @@
-/// `ipad-control`: the laptop's pointer and keyboard on an iPad, over Bluetooth, across the screen
+/// `blood-control`: the laptop's pointer and keyboard on an iPad, over Bluetooth, across the screen
 /// edge.
 ///
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_control
 
-const USAGE: str = "ipad-control 0.2.0: use this laptop's pointer and keyboard on an iPad
+const USAGE: str = "blood-control 0.2.0: use this laptop's pointer and keyboard on an iPad
 
-  ipad-control check            check this computer, change nothing
-  ipad-control run [options]    start; the first time, pair with the iPad (Ctrl+C stops it)
-  ipad-control pair [options]   the same, but pair anew, with this or another iPad
-  ipad-control forget           remove the pairing on this side
+  blood-control check            check this computer, change nothing
+  blood-control run [options]    start; the first time, pair with the iPad (Ctrl+C stops it)
+  blood-control pair [options]   the same, but pair anew, with this or another iPad
+  blood-control forget           remove the pairing on this side
 
 Push the pointer into the screen edge to reach the iPad, push it back to return.
 Super+Shift+Esc always brings pointer and keyboard back.
@@ -44,7 +44,7 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
         if a == "--flip-scroll" { o.flip = true; continue }
         if a == "--same-keys" { o.mac = false; continue }
         if a == "--events" { o.events = true; continue }
-        if i >= args.len() { fail Trouble.new("$a is unknown or needs a value (see ipad-control --help)") }
+        if i >= args.len() { fail Trouble.new("$a is unknown or needs a value (see blood-control --help)") }
         let v = args[i].clone()
         i += 1
         match a {
@@ -65,7 +65,7 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
             "--seconds" => o.seconds = number(a, v, 1.0, 86400.0)?.to_u64(),
             "--adapter" => o.adapter = move v,
             "--name" => o.name = move v,
-            _ => fail Trouble.new("unknown option $a (see ipad-control --help)"),
+            _ => fail Trouble.new("unknown option $a (see blood-control --help)"),
         }
     }
     move o
@@ -159,7 +159,7 @@ priv fn check(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Env, std.s
     }
     let p = load_pad()
     say("     paired iPad: ${if p.addr.is_empty() { "none yet" } else { p.name }}")
-    say(if good { "ready: start with 'ipad-control run'" } else { "not ready: see the FAIL lines above" })
+    say(if good { "ready: start with 'blood-control run'" } else { "not ready: see the FAIL lines above" })
     if good { 0 } else { 1 }
 }
 

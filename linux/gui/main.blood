@@ -343,7 +343,7 @@ pub struct App {
     /// Parallel to `a.ui.rows`: the device for each row, and the session id to stop (0 = connect/pair).
     row_pads: Vec<Pad>
     row_children: Vec<u32>
-    /// The device to connect to once iPad control has stopped.
+    /// The device to connect to once Blood control has stopped.
     next: Option<Pad>
     /// The iPad that was connected last, also from an earlier day.
     last: Option<Pad>
@@ -418,7 +418,7 @@ priv fn build(l: Lang, ch: Choice) -> Ui needs { Gtk, Gui } {
 
     let both = Gtk.box(1, 0)
     margins(both, 18, 6, 24)
-    let switch = Gui.pages(c(l.t("Extra screen", "Layar tambahan")), c(l.t("iPad control", "Kendali iPad")))
+    let switch = Gui.pages(c(l.t("Extra screen", "Layar tambahan")), c(l.t("Blood control", "Blood control")))
     Gui.on(switch, c("notify::active"), ID_PAGE)
     Gtk.append(both, switch)
     let page = Gtk.box(1, 20)
@@ -943,7 +943,7 @@ pub fn tray_menu(l: Lang, status: str, screen: bool, control: bool, last: str, p
     let first = if screen {
         if many { "${ID_STOP} ${l.t("Disconnect all screens", "Putuskan semua layar")}" } else { "${ID_STOP} ${l.t("Disconnect the extra screen", "Putuskan layar tambahan")}" }
     } else if last.is_empty() { "${ID_LAST} ${l.t("Connect the extra screen…", "Sambungkan layar tambahan…")}" } else { "${ID_LAST} ${l.t("Connect the screen to $last", "Sambungkan layar ke $last")}" }
-    let second = if control { "${ID_FLIP} ${l.t("Turn off iPad control", "Matikan Kendali iPad")}" } else if paired { "${ID_FLIP} ${l.t("Turn on iPad control", "Nyalakan Kendali iPad")}" } else { "${ID_FLIP} ${l.t("Pair for iPad control…", "Pasangkan Kendali iPad…")}" }
+    let second = if control { "${ID_FLIP} ${l.t("Turn off Blood control", "Matikan Blood control")}" } else if paired { "${ID_FLIP} ${l.t("Turn on Blood control", "Nyalakan Blood control")}" } else { "${ID_FLIP} ${l.t("Pair for Blood control…", "Pasangkan Blood control…")}" }
     "-${ID_TELL} $status\n0\n$first\n$second\n0\n${ID_SHOW} ${l.t("Open window", "Buka jendela")}\n${ID_QUIT} ${l.t("Quit", "Keluar")}"
 }
 
@@ -963,7 +963,7 @@ priv fn App.status(a: App) -> str {
         .Ready => if a.control.failed.is_empty() { l.t("Pointer ready to cross to $other", "Kursor siap menyeberang ke $other") } else { l.t("Pointer can't cross yet", "Kursor belum bisa menyeberang") },
         .There => l.t("Pointer is on $other", "Kursor ada di $other"),
         .Waiting => l.t("Waiting for $other…", "Menunggu $other…"),
-        _ => l.t("Turning on iPad control…", "Menyalakan Kendali iPad…"),
+        _ => l.t("Turning on Blood control…", "Menyalakan Blood control…"),
     }
 }
 
@@ -1010,7 +1010,7 @@ priv fn App.closed(mut a: App) -> bool needs { Gtk, Gui } {
     if a.scan != 0 { Gui.stop(a.scan) }
     if !a.told_hidden {
         a.told_hidden = true
-        let n = Gtk.note(c(if a.sessions.len() > 0 { l.t("The extra screens stay connected", "Layar tambahan tetap tersambung") } else if a.control.run != 0 { l.t("iPad control stays on", "Kendali iPad tetap menyala") } else { l.t("Blood Display stays ready", "Blood Display tetap siap") }))
+        let n = Gtk.note(c(if a.sessions.len() > 0 { l.t("The extra screens stay connected", "Layar tambahan tetap tersambung") } else if a.control.run != 0 { l.t("Blood control stays on", "Blood control tetap menyala") } else { l.t("Blood Display stays ready", "Blood Display tetap siap") }))
         if tray {
             Gtk.note_body(n, c(l.t("Manage it from its icon in the top bar.", "Atur lewat ikonnya di baris atas layar.")))
             Gtk.note_button(n, c(l.t("Quit", "Keluar")), c("app.keluar"))
@@ -1208,7 +1208,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
             told_hidden: false, shown: true, stays: false,
             control: Control {
                 run: 0, state: .Off, pad: "", next: false, stopping: false, failed: "", again: false, pace: 0,
-                bin: std.sys.Env.var("IPAD_CONTROL_BIN") ?? "ipad-control", file: "$home/ipad-control/ipad",
+                bin: std.sys.Env.var("IPAD_CONTROL_BIN") ?? "blood-control", file: "$home/ipad-control/ipad",
             },
             said: ("", ""), known: [],
             pair: Pairing { run: 0, step: "", pad: Pad { way: "new", id: "", name: "", ip: "" }, wrong: "", offered: "", done: false },

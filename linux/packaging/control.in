@@ -20,4 +20,4 @@ Description: use an iPad beside a GNOME laptop, as a screen or by its own
  into the screen edge, with no app on the iPad.
  .
  An icon in the system tray switches both. The commands blood-display and
- ipad-control do the same from a terminal.
+ blood-control do the same from a terminal.

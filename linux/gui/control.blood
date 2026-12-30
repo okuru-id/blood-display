@@ -1,5 +1,5 @@
 /// The second page: this laptop's pointer and keyboard on the iPad, over Bluetooth. The work is done by
-/// the `ipad-control` command, which also looks after getting the pointer back.
+/// the `blood-control` command, which also looks after getting the pointer back.
 namespace ipad_display_gui
 
 pub struct ControlUi {
@@ -47,7 +47,7 @@ const PACES: [str; 9] = ["0.3", "0.4", "0.55", "0.75", "1", "1.35", "1.8", "2.4"
 
 pub fn pace_word(at: u32) -> str { PACES[std.num.min(at, 8).to_u64()].clone() }
 
-/// The words after `ipad-control` for these choices.
+/// The words after `blood-control` for these choices.
 pub fn control_words(ch: Choice) -> Vec<str> {
     let side = match ch.edge { 0 => "right", 1 => "left", 2 => "top", _ => "bottom" }
     let pad = if ch.hold == 0 { "1180x820" } else { "820x1180" }
@@ -65,7 +65,7 @@ pub fn control_reason(l: Lang, why: str) -> str {
     if why.contains("service stopped") || why.contains("system bus closed") { return l.t("The Bluetooth service is restarting.", "Layanan Bluetooth sedang mulai ulang.") }
     if why.contains("no input capture") { return l.t("This mode needs GNOME 50 on Wayland.", "Butuh GNOME 50 di Wayland untuk mode ini.") }
     if why.contains("within 3 minutes") { return l.t("No iPad was paired within 3 minutes.", "Tidak ada iPad yang dipasangkan dalam 3 menit.") }
-    if why.contains("no outer edge") { return l.t("That side has no outer edge. Choose another iPad position.", "Sisi itu tidak punya tepi luar. Pilih letak iPad yang lain.") }
+    if why.contains("no outer edge") { return l.t("That side has no outer edge. Choose another position.", "Sisi itu tidak punya tepi luar. Pilih letak yang lain.") }
     brief(why)
 }
 
@@ -120,8 +120,8 @@ pub fn build_control(l: Lang, parent: u64, ch: Choice) -> ControlUi needs { Gtk,
 
     let settings = Gtk.group()
     Gtk.group_title(settings, c(l.t("Settings", "Pengaturan")))
-    let edge = combo(settings, l.t("iPad position", "Letak iPad"), "", l.t("Right of the laptop\nLeft of the laptop\nAbove the laptop\nBelow the laptop", "Di kanan laptop\nDi kiri laptop\nDi atas laptop\nDi bawah laptop"), ch.edge)
-    let hold = combo(settings, l.t("iPad orientation", "Posisi iPad"), "", l.t("Landscape\nPortrait", "Mendatar\nTegak"), ch.hold)
+    let edge = combo(settings, l.t("Position", "Letak"), "", l.t("Right of the laptop\nLeft of the laptop\nAbove the laptop\nBelow the laptop", "Di kanan laptop\nDi kiri laptop\nDi atas laptop\nDi bawah laptop"), ch.edge)
+    let hold = combo(settings, l.t("Orientation", "Posisi"), "", l.t("Landscape\nPortrait", "Mendatar\nTegak"), ch.hold)
     let pace_row = Gtk.row()
     Gtk.row_title(pace_row, c(l.t("Pointer speed", "Kecepatan kursor")))
     let slow = Gtk.label(c(l.t("Slow", "Pelan")))
@@ -148,7 +148,7 @@ pub fn build_control(l: Lang, parent: u64, ch: Choice) -> ControlUi needs { Gtk,
     ControlUi { page, title, subtitle, code, spinner, main, no, edge, hold, pace, paired: forget, paired_row }
 }
 
-/// Reads which iPad is paired: `ipad-control` keeps it on two lines, address and name.
+/// Reads which iPad is paired: `blood-control` keeps it on two lines, address and name.
 pub fn App.load_paired(mut a: App) needs { std.sys.Fs } {
     let lines = (std.sys.Fs.read_text(a.control.file) ?? "").split("\n")
     a.control.pad = if lines.len() >= 2 && !lines[0].is_empty() { lines[1].clone() } else { "" }
@@ -162,7 +162,7 @@ pub fn App.show_control(mut a: App, state: Stage) needs { Gtk } {
     let pad = if a.control.pad.is_empty() { "iPad" } else { a.control.pad.clone() }
     let busy = state == .Starting || state == .Pairing || state == .Waiting
     let title = match state {
-        .Off => l.t("iPad control", "Kendali iPad"),
+        .Off => l.t("Blood control", "Blood control"),
         .Starting => l.t("Turning on…", "Menyalakan…"),
         .Pairing => l.t("Open Bluetooth on the iPad", "Buka Bluetooth di iPad"),
         .Confirm => l.t("Does the iPad show this code?", "Sama dengan kode di iPad?"),
@@ -214,7 +214,7 @@ pub fn App.start_control(mut a: App) needs { Gtk, Gui } {
     a.control.pace = a.choice.pace
     a.control.run = Gui.spawn(CHILD_CONTROL, c(std.text.join(words, "\n")))
     if a.control.run == 0 {
-        a.control.failed = l.t("The ipad-control command is missing. Reinstall the package.", "Perintah ipad-control tidak ketemu. Pasang ulang paketnya.")
+        a.control.failed = l.t("The blood-control command is missing. Reinstall the package.", "Perintah blood-control tidak ketemu. Pasang ulang paketnya.")
         a.show_control(.Off)
         return
     }
@@ -262,7 +262,7 @@ pub fn App.refuse_control(mut a: App) needs { Gtk, Gui } {
     a.show_control(.Pairing)
 }
 
-/// One line from `ipad-control`.
+/// One line from `blood-control`.
 pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
     let l = a.lang
     if a.control.stopping { return }
@@ -312,7 +312,7 @@ pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
     a.send_pace()
 }
 
-/// `ipad-control` has ended; by then GNOME has given pointer and keyboard back.
+/// `blood-control` has ended; by then GNOME has given pointer and keyboard back.
 pub fn App.control_ended(mut a: App) needs { Gtk, Gui } {
     let l = a.lang
     a.control.run = 0
@@ -321,8 +321,8 @@ pub fn App.control_ended(mut a: App) needs { Gtk, Gui } {
         a.start_control()
         return
     }
-    if !a.control.stopping && a.control.failed.is_empty() { a.control.failed = l.t("iPad control stopped by itself. The pointer is back on the laptop.", "Kendali berhenti sendiri. Kursor sudah kembali ke laptop.") }
-    a.tell_away(l.t("iPad control stopped", "Kendali iPad berhenti"), a.control.failed)
+    if !a.control.stopping && a.control.failed.is_empty() { a.control.failed = l.t("Blood control stopped by itself. The pointer is back on the laptop.", "Blood control berhenti sendiri. Kursor sudah kembali ke laptop.") }
+    a.tell_away(l.t("Blood control stopped", "Blood control berhenti"), a.control.failed)
     a.show_control(.Off)
     if a.next is .Some(p) { a.connect(p.clone()) }
 }

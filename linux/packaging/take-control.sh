@@ -1,5 +1,7 @@
 #!/bin/sh
-# Replaces control/ by a newer ipad-control source tree. Nothing in control/ is changed here.
+# Replaces control/ by a newer ipad-control source tree.
+# Note: main.blood, capture.blood, and blood-control.1 in control/ were renamed to blood-control locally;
+# re-apply that rename if syncing from an upstream ipad-control tree.
 # usage: packaging/take-control.sh PATH_TO_IPAD_CONTROL_SOURCE
 set -e
 src=$(cd "$1" && pwd); cd "$(dirname "$0")/.."

@@ -17,7 +17,7 @@
   <a href="#memasang">Memasang</a> · <a href="#mulai-memakai">Mulai memakai</a> · <a href="#pemecahan-masalah">Pemecahan masalah</a> · <a href="#status-dan-batasan">Status dan batasan</a> · <a href="#membangun-dari-sumber">Membangun dari sumber</a> · <a href="#lisensi">Lisensi</a>
 </p>
 
-![Jendela Blood Display di laptop: memilih iPad, tersambung, dan mode Kendali iPad](docs/jendela.png)
+![Jendela Blood Display di laptop: memilih iPad, tersambung, dan mode Blood control](docs/jendela.png)
 
 <p align="center"><sub>Jendela Blood Display di laptop, dengan nama iPad dan angka contoh.</sub></p>
 
@@ -28,7 +28,7 @@ Blood Display terdiri dari program di laptop dan app di iPad atau perangkat Andr
 - **Layar tambahan.** iPad menjadi layar kedua GNOME, di resolusi penuh iPad dengan sasaran 60 gambar per detik.
 - **Kabel atau Wi-Fi.** Wi-Fi dipasangkan sekali dengan kode 6 angka, lalu semuanya bersandi (TLS 1.3). Saat kabel dicabut, gambar pindah ke Wi-Fi tanpa memindahkan jendela.
 - **Sentuhan dan keyboard iPad.** Ketuk, seret, cubit, dan scroll di iPad, dan mengetik dengan keyboard yang terpasang di sana.
-- **Kendali iPad.** Kursor dan keyboard laptop menyeberang ke iPad lewat Bluetooth, tanpa app di iPad.
+- **Blood control.** Kursor dan keyboard laptop menyeberang ke iPad lewat Bluetooth, tanpa app di iPad.
 - **Encoder kartu grafis.** Memakai NVENC di kartu NVIDIA, dan x264 di laptop lain.
 
 ## Kebutuhan
@@ -127,7 +127,7 @@ Lewat Wi-Fi sama seperti iPad: nyalakan **Sambungan Wi-Fi** di app, tekan **Pasa
 
 **Tanpa kabel:** nyalakan **Sambungan Wi-Fi** di app iPad, tekan **Pasangkan** di laptop, ketuk **Pasangkan laptop** di iPad, lalu ketik kode 6 angkanya di laptop. Cukup sekali.
 
-**Kendali iPad:** pilih **Kendali iPad** di laptop, tekan **Pasangkan iPad**, lalu ketuk nama laptopmu di Settings > Bluetooth di iPad. Setelah itu tekan **Nyalakan** dan dorong kursor ke tepi layar untuk menyeberang. **Super+Shift+Esc** selalu mengembalikannya ke laptop.
+**Blood control:** pilih **Blood control** di laptop, tekan **Pasangkan iPad**, lalu ketuk nama laptopmu di Settings > Bluetooth di iPad. Setelah itu tekan **Nyalakan** dan dorong kursor ke tepi layar untuk menyeberang. **Super+Shift+Esc** selalu mengembalikannya ke laptop.
 
 **Bahasa:** keduanya mengikuti bahasa sistem, Indonesia kalau itu yang dipilih dan Inggris untuk bahasa lainnya. Sesudah menggantinya di Ubuntu, keluar dari sesi lalu masuk lagi. Di iPad, app ini juga bisa diberi bahasa sendiri, di halamannya di Settings, kalau iPad-nya memakai lebih dari satu bahasa.
 
@@ -179,7 +179,7 @@ Blood Display masih eksperimen.
 | Bagian | Sudah dicoba di |
 |---|---|
 | Layar tambahan lewat kabel | iPad sungguhan; emulator Android lewat `adb forward` |
-| Kendali iPad lewat Bluetooth | iPad sungguhan; pengaturan kecepatan kursornya baru di simulasi |
+| Blood control lewat Bluetooth | iPad sungguhan; pengaturan kecepatan kursornya baru di simulasi |
 | Wi-Fi, sentuhan, dan keyboard iPad | simulator iPad dan iPad tiruan, belum di iPad sungguhan |
 | App Android (kabel, sentuhan) | emulator Android, belum di perangkat Android sungguhan |
 

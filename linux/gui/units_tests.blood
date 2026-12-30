@@ -33,13 +33,13 @@ test "control choices become options" {
 test "the tray offers what can be done now" {
     let off = tray_menu(.Id, "Belum tersambung", false, false, "iPad Rumah", false)
     assert off.starts_with("-${ID_TELL} Belum tersambung\n0\n${ID_LAST} Sambungkan layar ke iPad Rumah\n")
-    assert off.contains("Pasangkan Kendali iPad") && off.ends_with("${ID_QUIT} Keluar")
+    assert off.contains("Pasangkan Blood control") && off.ends_with("${ID_QUIT} Keluar")
     assert tray_menu(.Id, "", false, false, "", true).contains("${ID_LAST} Sambungkan layar tambahan…\n${ID_FLIP} Nyalakan")
     assert tray_menu(.Id, "", true, false, "", true).contains("${ID_STOP} Putuskan layar tambahan")
     assert tray_menu(.Id, "", true, false, "", true, true).contains("${ID_STOP} Putuskan semua layar")
     assert tray_menu(.En, "", true, false, "", true, true).contains("${ID_STOP} Disconnect all screens")
     let english = tray_menu(.En, "Not connected", false, false, "Home iPad", true)
-    assert english.starts_with("-${ID_TELL} Not connected\n0\n${ID_LAST} Connect the screen to Home iPad\n${ID_FLIP} Turn on iPad control\n")
+    assert english.starts_with("-${ID_TELL} Not connected\n0\n${ID_LAST} Connect the screen to Home iPad\n${ID_FLIP} Turn on Blood control\n")
     assert english.ends_with("${ID_SHOW} Open window\n${ID_QUIT} Quit")
     assert read_last("wifi\niPad Rumah\n") == .Some(Pad { way: "wifi", id: "", name: "iPad Rumah", ip: "" })
     assert read_last("") == .None && read_last("lain\nx\n") == .None

@@ -4,7 +4,7 @@ Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
 
 - **Layar tambahan**: iPad jadi layar kedua, lengkap dengan sentuhan dan keyboard iPad, dengan app **Blood Display** kita (folder `ios/`)
   di iPad, lewat kabel atau Wi-Fi. Perangkat Android bisa juga, dengan app yang sama di folder `android/`, lewat kabel (adb forward) atau Wi-Fi.
-- **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
+- **Blood control**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
 
 Programnya ditulis dalam Blood. Masih eksperimen.
 
@@ -25,10 +25,10 @@ sudo apt install ./blood-display_*_amd64.deb
 ```
 
 Paket ini menggantikan paket `ipad-display` (nama lamanya) dan `ipad-control`; pengaturan dan iPad untuk
-**Kendali iPad** tetap ada. App iPad Blood Display adalah app baru, jadi hapus app iPad Display di iPad dan pasangkan Wi-Fi-nya sekali
+**Blood control** tetap ada. App iPad Blood Display adalah app baru, jadi hapus app iPad Display di iPad dan pasangkan Wi-Fi-nya sekali
 lagi. Pilih **Keluar** di ikon tray sebelum memperbarui, supaya program lama tidak tertinggal berjalan.
 
-Buka **Blood Display** dari menu aplikasi, lalu tekan **Sambungkan** di iPad yang ketemu, atau pindah ke **Kendali iPad**.
+Buka **Blood Display** dari menu aplikasi, lalu tekan **Sambungkan** di iPad yang ketemu, atau pindah ke **Blood control**.
 Hanya satu mode yang jalan pada satu waktu. Menutup jendela meninggalkan ikonnya di system tray: dari sana kamu bisa
 menyambung, memutus, ganti mode, dan **Keluar**. Di Ubuntu ikon itu tampil lewat ekstensi AppIndicator bawaan. Tanpa tray,
 menutup jendela tidak memutus yang sedang jalan, dan aplikasinya berhenti kalau tidak ada yang jalan.
@@ -64,7 +64,7 @@ Untuk yang mengubah kode: GNOME Shell 50.1 berhenti total (assertion di Mutter) 
 saat ditutup selagi ada jari yang tertinggal. Karena itu semua jari lewat `Held` di `src/gnome/input.blood`, dan sinyal berhenti ditangkap
 (`c/stop.c`) sampai semuanya dilepas.
 
-## Kendali iPad
+## Blood control
 
 Tekan **Pasangkan iPad**, buka **Settings > Bluetooth** di iPad, dan ketuk nama laptopmu. Kode di jendela harus sama dengan kode di
 iPad: tekan **Cocok**, lalu **Pair** di iPad. Setelah itu cukup **Nyalakan**, lalu dorong kursor ke tepi layar.
@@ -77,7 +77,7 @@ posisi biasanya.
 
 iPad tidak memberi tahu letak kursornya, jadi letaknya dihitung; kadang kursor perlu didorong sedikit lagi untuk kembali. Ctrl jadi
 Command di iPad. Ketikan tidak pernah dicatat dan hanya dikirim ke iPad yang dipasangkan, lewat sambungan terenkripsi.
-Dari terminal: `ipad-control check`, `run`, dan `forget`; lihat `man ipad-control`.
+Dari terminal: `blood-control check`, `run`, dan `forget`; lihat `man blood-control`.
 
 ## Kabel atau Wi-Fi
 
@@ -167,7 +167,7 @@ sudo apt install -y clang lld libpipewire-0.3-dev libavcodec-dev libavutil-dev l
 blood test
 blood build --release -o blood-display
 (cd gui && blood test && blood build --release -o blood-display-gui)
-(cd control && blood test && blood build --release -o ipad-control)
+(cd control && blood test && blood build --release -o blood-control)
 packaging/build-deb.sh        # butuh dpkg-dev
 ```
 
@@ -193,13 +193,13 @@ packaging/build-deb.sh        # butuh dpkg-dev
 | `c/av.c` | shim C: isi struct FFmpeg yang letaknya berubah antar versi |
 | `src/gnome/layout.blood` | letak layar iPad di samping layar lain |
 | `gui/` | jendela aplikasi: logika dalam Blood, GTK dan libadwaita lewat FFI, `gui/words.blood` untuk bahasa Inggris dan Indonesia, `gui/c/gui.c` untuk callback, `gui/c/tray.c` untuk ikon tray |
-| `control/` | program `ipad-control`: Bluetooth lewat BlueZ, tepi layar lewat GNOME, proses penjaga. Disalin dari sumbernya sendiri dengan `packaging/take-control.sh`, tanpa perubahan |
+| `control/` | program `blood-control`: Bluetooth lewat BlueZ, tepi layar lewat GNOME, proses penjaga. Berasal dari `ipad-control` lewat `packaging/take-control.sh` (lihat catatan di skrip tersebut) |
 | `packaging/` | paket .deb |
 | `tests/` | iPad tiruan, sumber gambar GPU tiruan, dan sesi GNOME tanpa layar |
 
 ## Yang sudah dan belum diuji
 
-Di laptop dan iPad sungguhan (sampai versi 0.3.0): kabel, Wi-Fi, NVENC, jalur `GPU buffers`, kursor terpisah. Kendali iPad
+Di laptop dan iPad sungguhan (sampai versi 0.3.0): kabel, Wi-Fi, NVENC, jalur `GPU buffers`, kursor terpisah. Blood control
 sebelum 0.5.1: kursornya sampai di iPad, tapi terlalu cepat.
 
 Di Ubuntu 26.04 dengan GNOME Shell 50.1 tanpa layar dan iPad tiruan: gambar, warna, sentuhan, rotasi, ketukan 60 Hz,
@@ -209,7 +209,7 @@ iPad: beberapa jari, cubit, scroll, klik kanan, dan tombol sampai ke aplikasi GT
 semuanya dilepas saat sambungan putus atau program dihentikan. Wi-Fi dengan app kita: pemasangan lewat jendela dan terminal, kode
 salah, iPad yang berbohong, orang di tengah, sertifikat yang berganti, dilupakan dari kedua sisi, laptop lain yang mengambil alih,
 serta kabel dicabut dan dicolok lagi (gambar berhenti 30 sampai 60 ms) atau diam tanpa putus. Untuk
-Kendali iPad, dengan BlueZ tiruan: pairing lewat jendela, menyeberang dan kembali, Super+Shift+Esc, iPad hilang, Bluetooth mati,
+Blood control, dengan BlueZ tiruan: pairing lewat jendela, menyeberang dan kembali, Super+Shift+Esc, iPad hilang, Bluetooth mati,
 program macet atau mati, jendela mati, dan pindah antar mode.
 
 Belum: Wi-Fi dengan app Blood Display sungguhan, sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
