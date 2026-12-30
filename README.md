@@ -37,7 +37,7 @@ Blood Display is a program on the laptop and an app on the iPad or Android devic
 |---|---|
 | **Laptop** | Ubuntu 26.04 with GNOME (Wayland), 64-bit Intel or AMD |
 | **iPad** | iPadOS 17.4 or later |
-| **Android** | Android 13 or later (API 33); a USB cable connects through `adb forward`, see [On Android](#on-android) |
+| **Android** | Android 13 or later (API 33); a USB cable connects through `adb`, see [On Android](#on-android) |
 | **Apple account** | to sign the iPad app, see [On the iPad](#on-the-ipad) |
 
 ## Install
@@ -111,11 +111,7 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Over the cable, forward the app's port, then press **Connect** on the laptop:
-
-```sh
-adb forward tcp:9000 tcp:9000
-```
+Over the cable, the laptop reaches the app through `adb`. Turn on **USB debugging** in Android's developer options, plug in the cable, and run `adb devices` once: it starts adb on the laptop, and Android asks whether to allow this computer. Then press **Connect** on the laptop. There is no `adb forward` to run by hand.
 
 Over Wi-Fi it works like the iPad: turn on **Wi-Fi connection** in the app, press **Pair** on the laptop, tap **Pair a laptop** on Android, then type its 6-digit code on the laptop.
 
@@ -178,9 +174,11 @@ Blood Display is still experimental.
 
 | Part | Tried on |
 |---|---|
-| Extra screen over the cable | a real iPad; the Android emulator over `adb forward` |
+| Extra screen over the cable | a real iPad; the Android emulator through `adb` |
 | Blood control through Bluetooth | a real iPad; its pointer speed setting only in simulation |
-| Wi-Fi, touch and iPad keyboard | the iPad simulator and a simulated iPad, not yet a real iPad |
+| Picture and pointer over Wi-Fi | a real iPad and a real Android device |
+| Unplugging the cable and going on over Wi-Fi | a simulated iPad and Android, and the Android emulator |
+| Touch and iPad keyboard | the iPad simulator and a simulated iPad, not yet a real iPad |
 | Android app (cable, touch) | the Android emulator, not yet a real Android device |
 
 - GNOME on Wayland only. KDE, X11 and other distributions are not supported yet.

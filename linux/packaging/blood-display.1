@@ -1,4 +1,4 @@
-.TH BLOOD-DISPLAY 1 "December 2026" "blood-display 0.11.1"
+.TH BLOOD-DISPLAY 1 "December 2026" "blood-display 0.12.0"
 .SH NAME
 blood-display \- use an iPad as a second GNOME screen, or with this laptop's pointer
 .SH SYNOPSIS
@@ -26,7 +26,7 @@ does. Closing the window leaves its icon in the system tray. The rest of this pa
 Creates a virtual screen in GNOME (Wayland) and streams it to an iPad that runs
 the app Blood Display. Without options it uses the cable, and a paired iPad on
 the local network when none is on a cable. While the cable carries the screen,
-Wi-Fi is kept ready to take over. Ctrl+C stops it and removes the screen.
+Wi-Fi to the same device is kept ready to take over. Ctrl+C stops it and removes the screen.
 .PP
 For Wi-Fi,
 .B blood-display pair
@@ -41,6 +41,11 @@ for the full list.
 .TP
 .BR \-\-usb ", " \-\-wifi
 use only that way
+.TP
+.BI \-\-cable " ID"
+start with this device on the cable, and go on over Wi-Fi when the cable comes off; its ID is in
+.BR "blood-display list" ,
+and \fBany\fR means the first one
 .TP
 .BI \-\-ipad " NAME"
 which iPad on the network, by part of its name

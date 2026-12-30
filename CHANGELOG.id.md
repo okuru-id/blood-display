@@ -4,6 +4,40 @@
 
 Semua perubahan Blood Display yang terasa oleh pemakainya, versi terbaru di atas. Cara menulisnya ada di [AGENTS.md](AGENTS.md#menulis-changelog).
 
+## 0.12.0 (2026-12-30)
+
+Kursor di Android lebih halus, dan mencabut kabel tidak lagi menghentikan gambar. Perbarui program laptop dan app Android bersamaan.
+
+### Perlu dilakukan
+
+- Pasang ulang app Android: lewat kabel, versi ini butuh app 0.2.0, dan app 0.2.0 butuh versi ini di laptop. Pasangan Wi-Fi tetap ada.
+
+### Baru
+
+- Di Android, **Tampilkan angka saat tersambung** kini juga menyebut berapa letak kursor yang datang tiap detik, jeda di antaranya, dan apakah datangnya lewat UDP.
+- `blood-display run --cable ID` mulai dengan satu perangkat di kabel dan boleh melanjutkan lewat Wi-Fi, seperti yang dilakukan jendela.
+
+### Berubah
+
+- Kendali iPad dari laptop, yang bekerja lewat Bluetooth, kini bernama **Blood control** di jendela dan `blood-control` di terminal.
+- `adb forward` tidak perlu lagi dijalankan sendiri untuk Android lewat kabel. Jalankan `adb devices` sekali, supaya adb berjalan.
+
+### Diperbaiki
+
+- Kursor di Android bergerak tanpa menghitung ulang seluruh jendela di setiap langkah, dan radio Wi-Fi Android ditahan bangun selama layar laptop tampil. Keduanya bisa membuatnya patah-patah.
+- Di Android, setiap gambar kini tampil begitu selesai didekode, tidak menunggu gambar berikutnya.
+- Saat kabel dicabut, perangkat yang sudah dipasangkan untuk Wi-Fi melanjutkan lewat Wi-Fi lagi kalau disambungkan dari jendela, dan kembali saat kabel dicolok. Ini berhenti bekerja sejak 0.11.0, dan sekarang berlaku juga untuk Android.
+- Dengan beberapa perangkat tersambung, masing-masing kembali sebagai dirinya sendiri: sambungan yang putus tidak lagi berlanjut di iPad atau Android lain.
+- Perangkat yang ada di kabel dan di Wi-Fi sekaligus ditampilkan satu kali selama tersambung, jadi **Sambungkan** tidak bisa lagi merebut layar dari dirinya sendiri.
+
+### Keamanan
+
+- Lewat kabel, app Android kini hanya menerima adb. Sebelumnya, app lain di Android yang sama bisa menyambung, menampilkan gambar, dan menerima sentuhan serta ketikan.
+
+### Belum teruji
+
+- Kursor yang lebih halus, mencabut kabel, dan sambungan kabel yang baru sudah dicoba di emulator Android dan dengan perangkat tiruan, belum di Android atau iPad sungguhan.
+
 ## 0.11.1 (2026-12-30)
 
 ### Berubah

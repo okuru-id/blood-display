@@ -37,7 +37,7 @@ Blood Display terdiri dari program di laptop dan app di iPad atau perangkat Andr
 |---|---|
 | **Laptop** | Ubuntu 26.04 dengan GNOME (Wayland), Intel atau AMD 64-bit |
 | **iPad** | iPadOS 17.4 atau lebih baru |
-| **Android** | Android 13 atau lebih baru (API 33); kabel USB menyambung lewat `adb forward`, lihat [Di Android](#di-android) |
+| **Android** | Android 13 atau lebih baru (API 33); kabel USB menyambung lewat `adb`, lihat [Di Android](#di-android) |
 | **Akun Apple** | untuk menandatangani app iPad, lihat [Di iPad](#di-ipad) |
 
 ## Memasang
@@ -111,11 +111,7 @@ cd android
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Lewat kabel, teruskan port app-nya, lalu tekan **Sambungkan** di laptop:
-
-```sh
-adb forward tcp:9000 tcp:9000
-```
+Lewat kabel, laptop menjangkau app-nya lewat `adb`. Nyalakan **USB debugging** di opsi pengembang Android, colok kabelnya, lalu jalankan `adb devices` sekali: adb di laptop jadi berjalan, dan Android bertanya apakah komputer ini diizinkan. Sesudah itu tekan **Sambungkan** di laptop. Tidak ada `adb forward` yang perlu dijalankan sendiri.
 
 Lewat Wi-Fi sama seperti iPad: nyalakan **Sambungan Wi-Fi** di app, tekan **Pasangkan** di laptop, ketuk **Pasangkan laptop** di Android, lalu ketik kode 6 angkanya di laptop.
 
@@ -178,9 +174,11 @@ Blood Display masih eksperimen.
 
 | Bagian | Sudah dicoba di |
 |---|---|
-| Layar tambahan lewat kabel | iPad sungguhan; emulator Android lewat `adb forward` |
+| Layar tambahan lewat kabel | iPad sungguhan; emulator Android lewat `adb` |
 | Blood control lewat Bluetooth | iPad sungguhan; pengaturan kecepatan kursornya baru di simulasi |
-| Wi-Fi, sentuhan, dan keyboard iPad | simulator iPad dan iPad tiruan, belum di iPad sungguhan |
+| Gambar dan kursor lewat Wi-Fi | iPad sungguhan dan perangkat Android sungguhan |
+| Mencabut kabel dan melanjutkan lewat Wi-Fi | iPad dan Android tiruan, dan emulator Android |
+| Sentuhan dan keyboard iPad | simulator iPad dan iPad tiruan, belum di iPad sungguhan |
 | App Android (kabel, sentuhan) | emulator Android, belum di perangkat Android sungguhan |
 
 - Hanya untuk GNOME di Wayland. KDE, X11, dan distro lain belum didukung.

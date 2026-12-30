@@ -4,6 +4,40 @@ English · [Bahasa Indonesia](CHANGELOG.id.md)
 
 Every change to Blood Display that its users will notice, newest version first. How to write it is in [AGENTS.md](AGENTS.md#menulis-changelog).
 
+## 0.12.0 (2026-12-30)
+
+A smoother pointer on Android, and unplugging the cable no longer ends the picture. Update the laptop and the Android app together.
+
+### Action needed
+
+- Reinstall the Android app: over the cable, this version needs app 0.2.0, and app 0.2.0 needs this version on the laptop. Pairing for Wi-Fi stays.
+
+### Added
+
+- On Android, **Show numbers while connected** now also tells how many pointer positions arrive each second, the gaps between them, and whether they come over UDP.
+- `blood-display run --cable ID` starts with one device on the cable and may go on over Wi-Fi, as the window does.
+
+### Changed
+
+- The laptop's own iPad control, which works through Bluetooth, is now called **Blood control** in the window and `blood-control` in the terminal.
+- `adb forward` no longer has to be run by hand for Android over the cable. Run `adb devices` once, so that adb is running.
+
+### Fixed
+
+- The pointer on Android moves without recalculating the whole window at every step, and Android's Wi-Fi radio is kept awake while the laptop's screen is shown. Both could make it stutter.
+- On Android, every picture now appears as soon as it is decoded, instead of waiting for the next one.
+- When the cable is unplugged, a device that is paired for Wi-Fi goes on over Wi-Fi again when it was connected from the window, and back when the cable returns. This had stopped working in 0.11.0, and now works for Android too.
+- With several devices connected, each one comes back as itself: a lost connection no longer continues on another iPad or Android.
+- A device that is on the cable and on Wi-Fi at once is shown once while it is connected, so **Connect** can no longer take the screen away from itself.
+
+### Security
+
+- Over the cable, the Android app now only accepts adb. Before, any other app on the same Android could connect to it, show a picture, and receive touches and keys.
+
+### Not yet tested
+
+- The smoother pointer, unplugging the cable, and the new cable connection have been tried on the Android emulator and with simulated devices, not yet on a real Android or iPad.
+
 ## 0.11.1 (2026-12-30)
 
 ### Changed
