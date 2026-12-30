@@ -144,10 +144,10 @@ pub fn await_hello(mut link: Pipe) -> Hello needs { Posix } fails { Trouble } {
             }
         }
         if wait_fd(link.fd, POLLIN, 250) && !link.fill() {
-            fail Trouble.new("the iPad closed the connection before saying hello: open iPad Display on it and keep it on screen")
+            fail Trouble.new("the iPad closed the connection before saying hello: open Blood Display on it and keep it on screen")
         }
     }
-    fail Trouble.new("the iPad did not say hello within 6 s: open iPad Display on it and keep it on screen")
+    fail Trouble.new("the iPad did not say hello within 6 s: open Blood Display on it and keep it on screen")
 }
 
 /// Opens the encoder asked for, or the best one that works.

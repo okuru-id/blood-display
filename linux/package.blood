@@ -1,7 +1,7 @@
-/// Turns an iPad running iPad Display into a second screen for GNOME.
+/// Turns an iPad running Blood Display into a second screen for GNOME.
 Package {
     name: "ipad_display"
-    version: "0.7.0"
+    version: "0.8.0"
     toolchain: "0.0.26"
     entry: "ipad_display.main"
     ffi: Ffi {

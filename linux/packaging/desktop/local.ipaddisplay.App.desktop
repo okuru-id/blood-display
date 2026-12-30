@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=iPad Display
+Name=Blood Display
 GenericName=iPad as a second screen or with your mouse
 GenericName[id]=iPad jadi layar kedua atau dikendalikan laptop
 Comment=Use an iPad as a second screen, or control it with this laptop's pointer and keyboard
 Comment[id]=Pakai iPad sebagai layar kedua, atau kendalikan dengan kursor dan keyboard laptop
-Exec=ipad-display-gui
+Exec=blood-display-gui
 Icon=ipad-display
 Terminal=false
 Categories=Utility;GTK;GNOME;

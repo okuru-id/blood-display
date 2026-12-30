@@ -15,6 +15,7 @@ struct PadIdentity {
         var text: String { "Wi-Fi tidak bisa disiapkan (\(step), kode \(code))." }
     }
 
+    // Nama lama sengaja tetap: load() mencari sertifikat dengan nama ini, jadi laptop yang sudah dipasangkan tetap dikenal.
     private static let name = "iPad Display"
     private static let tag = Data("com.kurob.ipaddisplay.wifi".utf8)
 

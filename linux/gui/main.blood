@@ -1,4 +1,4 @@
-/// The window of ipad-display.
+/// The window of blood-display.
 ///
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display_gui
@@ -177,7 +177,7 @@ pub struct Choice {
     pub pace: u32 = 4
 }
 
-/// The words after `ipad-display run` for these choices.
+/// The words after `blood-display run` for these choices.
 pub fn choice_words(ch: Choice) -> Vec<str> {
     let side = match ch.side { 0 => "right", 1 => "left", _ => "auto" }
     let size = match ch.quality { 0 => 1.0, 1 => 0.75, _ => 0.5 }
@@ -234,7 +234,7 @@ pub fn read_pads(line: str, which: str = "list") -> Option<Vec<Pad>> {
 
 /// The command's English reasons in words for the window.
 pub fn reason(why: str) -> str {
-    if why.contains("is not open on it") || why.contains("on it and keep it on screen") { return "Buka app iPad Display di iPad." }
+    if why.contains("is not open on it") || why.contains("on it and keep it on screen") { return "Buka app Blood Display di iPad." }
     if why.contains("tap Trust") { return "Buka kunci iPad, lalu ketuk Percayai." }
     if why.contains("usbmuxd is running but does not answer") { return "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi." }
     if why.contains("sleeping") { return "iPad terkunci. Buka kuncinya untuk melanjutkan." }
@@ -248,10 +248,10 @@ pub fn reason(why: str) -> str {
     if why.contains("was paired within") { return "Belum ada iPad yang dipasangkan dalam 3 menit. Coba lagi." }
     if why.contains("no code was typed") { return "Kodenya belum diketik. Coba lagi." }
     if why.contains("moving to it") { return "Pindah ke kabel." }
-    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka iPad Display, lalu colok kabel atau nyalakan Wi-Fi di app-nya, di jaringan yang sama." }
+    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka Blood Display, lalu colok kabel atau nyalakan Wi-Fi di app-nya, di jaringan yang sama." }
     if why.contains("not on a network") { return "Laptop tidak tersambung ke jaringan." }
     if why.contains("silent for") { return "iPad berhenti menjawab." }
-    if why.contains("no encoder works") { return "Encoder video tidak bisa dipakai. Jalankan ipad-display doctor di terminal." }
+    if why.contains("no encoder works") { return "Encoder video tidak bisa dipakai. Jalankan blood-display doctor di terminal." }
     brief(why)
 }
 
@@ -363,7 +363,7 @@ pub fn combo(group: u64, title: str, subtitle: str, texts: str, chosen: u32) -> 
 priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     Gui.css(c(CSS))
     let window = Gtk.window(Gui.app())
-    Gtk.title(window, c("iPad Display"))
+    Gtk.title(window, c("Blood Display"))
     Gtk.icon_name(window, c("ipad-display"))
     Gtk.size(window, 420, 720)
     Gui.on_close(window)
@@ -493,7 +493,7 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     if a.list.len() == 0 {
         let r = Gtk.row()
         Gtk.row_title(r, c(if a.listed { "Belum ada iPad" } else { "Mencari iPad…" }))
-        Gtk.row_subtitle(r, c("Buka app iPad Display di iPad, lalu colok kabel atau nyalakan Wi‑Fi di app-nya."))
+        Gtk.row_subtitle(r, c("Buka app Blood Display di iPad, lalu colok kabel atau nyalakan Wi‑Fi di app-nya."))
         let s = Gtk.spinner()
         Gtk.request(s, 18, 18)
         Gtk.row_prefix(r, s)
@@ -543,7 +543,7 @@ priv fn App.look_around(mut a: App) needs { Gtk, Gui } {
     if a.scan != 0 || !a.shown { return }
     a.listed = false
     a.scan = Gui.spawn(CHILD_LIST, c("${a.bin}\nlist\n--events"))
-    if a.scan == 0 { a.head("Perintah ipad-display tidak ketemu", "Pasang ulang paketnya.") }
+    if a.scan == 0 { a.head("Perintah blood-display tidak ketemu", "Pasang ulang paketnya.") }
     a.list = []
     a.show_pads()
 }
@@ -568,7 +568,7 @@ pub fn App.connect(mut a: App, p: Pad) needs { Gtk, Gui } {
     a.current = .Some(p.clone())
     a.run = Gui.spawn(CHILD_RUN, c(std.text.join(words, "\n")))
     if a.run == 0 {
-        a.failed = "Perintah ipad-display tidak ketemu. Pasang ulang paketnya."
+        a.failed = "Perintah blood-display tidak ketemu. Pasang ulang paketnya."
         a.enter(.Idle)
         return
     }
@@ -720,7 +720,7 @@ priv fn App.show_tray(a: App) needs { Gui } {
     let status = a.status()
     let on = a.phase == .Live || a.control.state == .Ready || a.control.state == .There
     let last = if a.last is .Some(p) { if p.name.is_empty() { "iPad" } else { p.name.clone() } } else { "" }
-    Gui.tray(c(if on { "ipad-display-on-symbolic" } else { "ipad-display-symbolic" }), c("iPad Display: $status"),
+    Gui.tray(c(if on { "ipad-display-on-symbolic" } else { "ipad-display-symbolic" }), c("Blood Display: $status"),
         c(tray_menu(status, a.phase != .Idle, a.control.state != .Off, last, !a.control.pad.is_empty())))
 }
 
@@ -757,12 +757,12 @@ priv fn App.closed(mut a: App) -> bool needs { Gtk, Gui } {
     if idle && a.scan != 0 { Gui.stop(a.scan) }
     if !a.told_hidden {
         a.told_hidden = true
-        let n = Gtk.note(c(if a.run != 0 { "iPad tetap tersambung" } else if a.control.run != 0 { "Kendali iPad tetap menyala" } else { "iPad Display tetap siap" }))
+        let n = Gtk.note(c(if a.run != 0 { "iPad tetap tersambung" } else if a.control.run != 0 { "Kendali iPad tetap menyala" } else { "Blood Display tetap siap" }))
         if tray {
             Gtk.note_body(n, c("Atur lewat ikonnya di baris atas layar."))
             Gtk.note_button(n, c("Keluar"), c("app.keluar"))
         } else {
-            Gtk.note_body(n, c("Buka iPad Display lagi untuk mengatur atau mematikannya."))
+            Gtk.note_body(n, c("Buka Blood Display lagi untuk mengatur atau mematikannya."))
             Gtk.note_button(n, c("Matikan"), c("app.putuskan"))
         }
         Gtk.notify(Gui.app(), c("hidden"), n)
@@ -813,7 +813,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
     provide { Gui, Gtk } {
         let started = Gui.start(c(APP_ID))
         if started < 0 {
-            std.sys.Stdio.eprintln("ipad-display-gui: no display to open a window on")
+            std.sys.Stdio.eprintln("blood-display-gui: no display to open a window on")
             return 1
         }
         if started == 0 { return 0 }
@@ -823,7 +823,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
         let a = App {
             ui: build(choice), phase: .Idle, list: [], listed: false, scan: 0, run: 0, next: .None, current: .None,
             last: read_last(std.sys.Fs.read_text("$home/ipad-display/last") ?? ""), last_file: "$home/ipad-display/last",
-            choice, bin: std.sys.Env.var("IPAD_DISPLAY_BIN") ?? "ipad-display", config, stopping: false, failed: "",
+            choice, bin: std.sys.Env.var("IPAD_DISPLAY_BIN") ?? "blood-display", config, stopping: false, failed: "",
             told_hidden: false, shown: true, stays: false,
             control: Control {
                 run: 0, state: .Off, pad: "", next: false, stopping: false, failed: "", again: false, pace: 0,

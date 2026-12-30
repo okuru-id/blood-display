@@ -56,7 +56,7 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                Text("Pilih iPad ini di iPad Display pada laptop, lalu ketik kode ini di sana.")
+                Text("Pilih iPad ini di Blood Display pada laptop, lalu ketik kode ini di sana.")
                     .multilineTextAlignment(.center)
                 Text(digits)
                     .font(.system(size: 72, weight: .semibold, design: .rounded))

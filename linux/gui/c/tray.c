@@ -197,7 +197,7 @@ static GVariant *on_get(GDBusConnection *c, const char *who, const char *path, c
     if (!strcmp(name, "IconThemePath"))
         return g_variant_new_string("");
     if (!strcmp(name, "ToolTip"))
-        return g_variant_new("(sa(iiay)ss)", icon, NULL, "iPad Display", title);
+        return g_variant_new("(sa(iiay)ss)", icon, NULL, "Blood Display", title);
     if (!strcmp(name, "ItemIsMenu"))
         return g_variant_new_boolean(FALSE);
     if (!strcmp(name, "Menu"))

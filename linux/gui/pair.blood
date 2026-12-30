@@ -1,4 +1,4 @@
-/// Pairing an iPad for Wi-Fi: `ipad-display pair` does it, and this asks for the code that the iPad shows.
+/// Pairing an iPad for Wi-Fi: `blood-display pair` does it, and this asks for the code that the iPad shows.
 namespace ipad_display_gui
 
 pub struct Pairing {
@@ -60,10 +60,10 @@ pub fn App.show_pairing(mut a: App) needs { Gtk, Gui } {
     let name = if a.pair.pad.name.is_empty() { "iPad" } else { a.pair.pad.name.clone() }
     let code = step == "code"
     let (title, text) = match step {
-        "page" => ("Buka halaman kode di iPad", "Di app iPad Display pada $name, ketuk Pasangkan laptop."),
+        "page" => ("Buka halaman kode di iPad", "Di app Blood Display pada $name, ketuk Pasangkan laptop."),
         "code" => ("Ketik kode dari iPad", if a.pair.wrong.is_empty() { "Kode 6 angka tampil di $name." } else { a.pair.wrong.clone() }),
         "checking" => ("Memeriksa kode…", ""),
-        _ => ("Mencari iPad…", "Buka iPad Display di iPad dan nyalakan Wi-Fi di app-nya, di jaringan yang sama."),
+        _ => ("Mencari iPad…", "Buka Blood Display di iPad dan nyalakan Wi-Fi di app-nya, di jaringan yang sama."),
     }
     a.write_head(title, text)
     Gtk.visible(a.ui.code, if code { 1 } else { 0 })
@@ -77,7 +77,7 @@ pub fn App.show_pairing(mut a: App) needs { Gtk, Gui } {
     a.show_known()
 }
 
-/// One line from `ipad-display pair`.
+/// One line from `blood-display pair`.
 pub fn App.hear_pairing(mut a: App, line: str) needs { Gtk, Gui } {
     if a.pair.run == 0 { return }
     let j = std.json.Cursor.new(line)

@@ -1,4 +1,4 @@
-/* PipeWire side of ipad-display: a thin C shim.
+/* PipeWire side of blood-display: a thin C shim.
  *
  * Why C: PipeWire hands out frames through callbacks, builds its parameters
  * with static inline functions from headers (spa_pod_builder), and calls its
@@ -398,7 +398,7 @@ uint64_t od_pw_open(uint32_t node, uint32_t w, uint32_t h, uint32_t hz, uint32_t
     if (p->context)
         p->core = pw_context_connect(p->context, NULL, 0);
     if (p->core)
-        p->stream = pw_stream_new(p->core, "ipad-display",
+        p->stream = pw_stream_new(p->core, "blood-display",
             pw_properties_new(PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
                               PW_KEY_MEDIA_ROLE, "Screen", NULL));
     if (!p->stream) {

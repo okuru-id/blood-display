@@ -1,5 +1,5 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: ipad-display
+Upstream-Name: blood-display
 Comment: The iPad protocol and the order of calls to GNOME follow OpenDisplay
  (https://github.com/peetzweg/opendisplay). How ipad-control (the directory
  control/) is a Bluetooth LE keyboard through BlueZ was learned from Pangaea
@@ -7,7 +7,7 @@ Comment: The iPad protocol and the order of calls to GNOME follow OpenDisplay
  (https://github.com/Rakura-cloud/side-control), both GPL-3.0-or-later.
 
 Files: *
-Copyright: 2026 the ipad-display authors
+Copyright: 2026 the blood-display authors
            2026 the ipad-control authors
            2026 Philip Poloczek (OpenDisplay)
 License: GPL-3.0-only

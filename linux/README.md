@@ -1,12 +1,12 @@
-# ipad-display
+# Blood Display (program laptop)
 
 Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
 
-- **Layar tambahan**: iPad jadi layar kedua, lengkap dengan sentuhan dan keyboard iPad, dengan app **iPad Display** kita (folder `ios/`)
+- **Layar tambahan**: iPad jadi layar kedua, lengkap dengan sentuhan dan keyboard iPad, dengan app **Blood Display** kita (folder `ios/`)
   di iPad, lewat kabel atau Wi-Fi.
 - **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
 
-Programnya ditulis dalam Blood. Versi 0.7.0, eksperimen.
+Programnya ditulis dalam Blood. Versi 0.8.0, eksperimen.
 
 Bedanya layar tambahan ini dengan `od-sender`:
 
@@ -21,12 +21,13 @@ Bedanya layar tambahan ini dengan `od-sender`:
 Untuk Ubuntu 26.04 dengan GNOME (Wayland):
 
 ```sh
-sudo apt install ./ipad-display_0.7.0_amd64.deb
+sudo apt install ./blood-display_0.8.0_amd64.deb
 ```
 
-Paket ini menggantikan paket `ipad-control`; iPad yang sudah dipasangkan tetap terpasang.
+Paket ini menggantikan paket `ipad-display` (nama lamanya) dan `ipad-control`; iPad yang sudah dipasangkan tetap terpasang. Pilih
+**Keluar** di ikon tray sebelum memperbarui, supaya program lama tidak tertinggal berjalan.
 
-Buka **iPad Display** dari menu aplikasi, lalu tekan **Sambungkan** di iPad yang ketemu, atau pindah ke **Kendali iPad**.
+Buka **Blood Display** dari menu aplikasi, lalu tekan **Sambungkan** di iPad yang ketemu, atau pindah ke **Kendali iPad**.
 Hanya satu mode yang jalan pada satu waktu. Menutup jendela meninggalkan ikonnya di system tray: dari sana kamu bisa
 menyambung, memutus, ganti mode, dan **Keluar**. Di Ubuntu ikon itu tampil lewat ekstensi AppIndicator bawaan. Tanpa tray,
 menutup jendela tidak memutus yang sedang jalan, dan aplikasinya berhenti kalau tidak ada yang jalan.
@@ -34,18 +35,18 @@ menutup jendela tidak memutus yang sedang jalan, dan aplikasinya berhenti kalau 
 Dari terminal:
 
 ```sh
-ipad-display doctor
-ipad-display run
+blood-display doctor
+blood-display run
 ```
 
 Tutup `od-sender` dulu, karena app di iPad hanya melayani satu pengirim. Ctrl+C menghentikan program
 dan GNOME langsung membuang layarnya. Letak layar diatur dengan `--position left` atau `right`, atau di
 Settings > Displays. Menghapusnya:
-`sudo apt remove ipad-display`.
+`sudo apt remove blood-display`.
 
 ## Sentuhan, keyboard, dan Pencil di layar tambahan
 
-Dengan app iPad Display di iPad:
+Dengan app Blood Display di iPad:
 
 - **Jari** bekerja seperti di layar sentuh: ketuk, seret, cubit, tekan lama, dan gestur GNOME. Pilih **Jari di iPad > Seperti
   mouse** (atau `--fingers mouse`) kalau lebih suka satu jari menyeret, dua jari scroll, dan dua jari mengetuk untuk klik kanan.
@@ -76,9 +77,9 @@ Dari terminal: `ipad-control check`, `run`, dan `forget`; lihat `man ipad-contro
 
 ## Kabel atau Wi-Fi
 
-Lewat Wi-Fi iPad perlu dipasangkan sekali. Nyalakan Wi-Fi di app iPad Display, tekan **Pasangkan** di jendela, ketuk **Pasangkan
-laptop** di iPad, lalu ketik kode 6 angka yang tampil di sana. Dari terminal: `ipad-display pair`. Melupakan iPad: **Lupakan** di
-jendela, atau `ipad-display forget`.
+Lewat Wi-Fi iPad perlu dipasangkan sekali. Nyalakan Wi-Fi di app Blood Display, tekan **Pasangkan** di jendela, ketuk **Pasangkan
+laptop** di iPad, lalu ketik kode 6 angka yang tampil di sana. Dari terminal: `blood-display pair`. Melupakan iPad: **Lupakan** di
+jendela, atau `blood-display forget`.
 
 `run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad yang sudah dipasangkan (Bonjour). Selama memakai
 kabel, sambungan Wi-Fi ke iPad yang sama disiapkan di belakang. Jadi kabel boleh dicabut di tengah pemakaian: gambar pindah ke
@@ -91,8 +92,8 @@ Wi-Fi, dan pindah balik saat kabel dicolok lagi, tanpa memindahkan jendela.
 | `--ipad NAMA` | iPad yang mana, kalau ada beberapa |
 | `--host ALAMAT` | alamat IPv4 iPad, tanpa mencari; perlu kalau jaringan memblokir Bonjour. Dengan `:9000` di belakangnya, ke app OpenDisplay |
 
-`ipad-display list` menampilkan iPad yang ketemu. Laptop dan iPad harus di jaringan yang sama, dan iPad
-harus mengizinkan iPad Display di Settings > Privacy & Security > Local Network.
+`blood-display list` menampilkan iPad yang ketemu. Laptop dan iPad harus di jaringan yang sama, dan iPad
+harus mengizinkan Blood Display di Settings > Privacy & Security > Local Network.
 
 ### Keamanan di Wi-Fi
 
@@ -156,8 +157,8 @@ Butuh Blood 0.0.26 (versinya dikunci di `package.blood`) dan:
 ```sh
 sudo apt install -y clang lld libpipewire-0.3-dev libavcodec-dev libavutil-dev libswscale-dev libssl-dev libadwaita-1-dev libei-dev
 blood test
-blood build --release -o ipad-display
-(cd gui && blood test && blood build --release -o ipad-display-gui)
+blood build --release -o blood-display
+(cd gui && blood test && blood build --release -o blood-display-gui)
 (cd control && blood test && blood build --release -o ipad-control)
 packaging/build-deb.sh        # butuh dpkg-dev
 ```
@@ -202,7 +203,7 @@ serta kabel dicabut dan dicolok lagi (gambar berhenti 30 sampai 60 ms) atau diam
 Kendali iPad, dengan BlueZ tiruan: pairing lewat jendela, menyeberang dan kembali, Super+Shift+Esc, iPad hilang, Bluetooth mati,
 program macet atau mati, jendela mati, dan pindah antar mode.
 
-Belum: Wi-Fi dengan app iPad Display sungguhan, sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
+Belum: Wi-Fi dengan app Blood Display sungguhan, sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
 dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi melambat.
 
 ## Lisensi

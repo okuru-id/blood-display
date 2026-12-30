@@ -3,7 +3,7 @@
 # usage: headless.sh mutter|gnome-shell COMMAND...
 set -e
 shell=$1; shift
-export XDG_RUNTIME_DIR=$(mktemp -d /tmp/ipad-display.XXXXXX)
+export XDG_RUNTIME_DIR=$(mktemp -d /tmp/blood-display.XXXXXX)
 chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 GSETTINGS_BACKEND=memory
 export SHELL_ARGS SHELL_KIND=$shell LOG=${LOG:-$XDG_RUNTIME_DIR}

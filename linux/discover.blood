@@ -4,7 +4,7 @@
 /// service (Avahi) keeps its port.
 namespace ipad_display
 
-/// OpenDisplay, and our own app iPad Display.
+/// OpenDisplay, and our own app Blood Display.
 const SERVICES: [str; 2] = ["_opensidecar._tcp.local", "_ipaddisplay._tcp.local"]
 const DNS_A: u16 = 1
 const DNS_PTR: u16 = 12

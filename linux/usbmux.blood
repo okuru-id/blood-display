@@ -2,7 +2,7 @@
 namespace ipad_display
 
 pub const USBMUXD: str = "/var/run/usbmuxd"
-/// The port iPad Display on the iPad listens on for the cable; OpenDisplay uses the same.
+/// The port Blood Display on the iPad listens on for the cable; OpenDisplay uses the same.
 pub const APP_PORT: u16 = 9000
 
 pub struct UsbDevice { pub id: u64, pub udid: str }
@@ -10,8 +10,8 @@ pub struct UsbDevice { pub id: u64, pub udid: str }
 priv fn request(kind: str, extra: str) -> str {
     let s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>"
     s.push("<key>MessageType</key><string>$kind</string>")
-    s.push("<key>ProgName</key><string>ipad-display</string>")
-    s.push("<key>ClientVersionString</key><string>ipad-display</string>")
+    s.push("<key>ProgName</key><string>blood-display</string>")
+    s.push("<key>ClientVersionString</key><string>blood-display</string>")
     s.push(extra)
     s.push("</dict></plist>\n")
     s
@@ -92,7 +92,7 @@ pub fn usb_connect(socket: str, dev: UsbDevice, patience: u64 = 4000) -> Pipe ne
     let code = plist_value(xml, "Number") ?? "none"
     if code == "0" { return move p }
     p.close()
-    if code == "3" { fail Trouble.new("the iPad is connected, but the app iPad Display is not open on it") }
+    if code == "3" { fail Trouble.new("the iPad is connected, but the app Blood Display is not open on it") }
     if code == "2" { fail Trouble.new("the iPad was unplugged") }
     fail Trouble.new("usbmuxd could not reach the app (result $code)")
 }

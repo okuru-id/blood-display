@@ -1,3 +1,12 @@
+blood-display (0.8.0) resolute; urgency=medium
+
+  * New name: Blood Display, formerly iPad Display. The commands are now
+    blood-display and blood-display-gui; the package replaces ipad-display.
+  * Paired iPads and settings are kept: they stay in ~/.config/ipad-display, and
+    the messages to the iPad are unchanged, so either side may be updated first.
+
+ -- blood-display <noreply@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
+
 ipad-display (0.7.0) resolute; urgency=medium
 
   * Wi-Fi with our own iPad app, so OpenDisplay is no longer needed. An iPad is

@@ -1,4 +1,4 @@
-/* GTK side of the ipad-display window: a thin C shim.
+/* GTK side of the blood-display window: a thin C shim.
  *
  * Why C: GTK reports everything through callbacks, and Blood calls exported
  * functions only. This file turns signals and the lines of child programs into

@@ -65,4 +65,4 @@ unset password
 [ -s "$work/siap.ipa" ] || { echo "Tanda tangan gagal" >&2; exit 1; }
 
 pymobiledevice3 apps install --developer "$work/siap.ipa"
-echo "Selesai. Buka iPad Display di iPad."
+echo "Selesai. Buka Blood Display di iPad."

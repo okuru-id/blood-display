@@ -1,23 +1,23 @@
-Package: ipad-display
+Package: blood-display
 Version: @VERSION@
 Architecture: @ARCH@
-Maintainer: ipad-display <noreply@localhost>
+Maintainer: blood-display <noreply@localhost>
 Installed-Size: @SIZE@
 Depends: @LIBS@, usbmuxd, pipewire, bluez (>= 5.66), gnome-shell (>= 50)
 Recommends: gnome-shell-extension-appindicator
 Suggests: libnvidia-encode1
-Provides: ipad-control
-Conflicts: ipad-control
-Replaces: ipad-control
+Provides: ipad-display, ipad-control
+Conflicts: ipad-display, ipad-control
+Replaces: ipad-display, ipad-control
 Section: utils
 Priority: optional
 Description: use an iPad beside a GNOME laptop, as a screen or by its own
- One window, iPad Display, with two modes. As an extra screen, the iPad shows
- a virtual screen of GNOME (Wayland) through our app iPad Display on the iPad,
+ One window, Blood Display, with two modes. As an extra screen, the iPad shows
+ a virtual screen of GNOME (Wayland) through our app Blood Display on the iPad,
  over the USB cable or, paired once with a code, over encrypted Wi-Fi.
  Fingers and the iPad's keyboard work on it. As its own device, the iPad takes
  the laptop's pointer and keyboard over Bluetooth when the pointer is pushed
  into the screen edge, with no app on the iPad.
  .
- An icon in the system tray switches both. The commands ipad-display and
+ An icon in the system tray switches both. The commands blood-display and
  ipad-control do the same from a terminal.

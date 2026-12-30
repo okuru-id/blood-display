@@ -1,4 +1,4 @@
-/* FFmpeg side of ipad-display: a thin C shim.
+/* FFmpeg side of blood-display: a thin C shim.
  *
  * Why C: AVCodecContext, AVFrame and AVPacket are plain structs whose field
  * offsets change between FFmpeg versions, so only code compiled against the

@@ -156,6 +156,6 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "iPad Display untuk iPad" \
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "Blood Display untuk iPad" \
               --notes "Build terakhir. Hanya bisa dipasang di iPad yang terdaftar di profil."
           gh release upload "$TAG" siap/IpadDisplay.ipa siap/manifest.plist --clobber

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand-in for the iPad app iPad Display 0.4: Wi-Fi with pairing, and the cable beside it.
+"""Stand-in for the iPad app Blood Display 0.4: Wi-Fi with pairing, and the cable beside it.
 
 Follows docs of the app's protocol closely and complains about everything the
 laptop does against it. What it does when is a list of steps, one JSON object

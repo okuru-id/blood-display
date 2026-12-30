@@ -91,17 +91,17 @@ jobs:
           set -euo pipefail
           apt-get update -q
           apt-get install -y -q ./dist/*.deb >/tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
-          dpkg -s ipad-display | grep -E '^(Status|Version):'
-          for program in ipad-display ipad-display-gui ipad-control; do
+          dpkg -s blood-display | grep -E '^(Status|Version):'
+          for program in blood-display blood-display-gui ipad-control; do
             if ldd "/usr/bin/$program" | grep 'not found'; then exit 1; fi
           done
           ipad-control --help | head -1
           # Tanpa GNOME dan iPad, doctor pasti gagal di bagian itu; yang dicek di sini FFmpeg-nya.
-          ipad-display doctor >/tmp/doctor.log 2>&1 || true
+          blood-display doctor >/tmp/doctor.log 2>&1 || true
           cat /tmp/doctor.log
           grep -q '^ok *libx264' /tmp/doctor.log
-          apt-get remove -y -q ipad-display >/dev/null
-          test ! -e /usr/bin/ipad-display
+          apt-get remove -y -q blood-display >/dev/null
+          test ! -e /usr/bin/blood-display
 
   rilis:
     name: Rilis
@@ -154,8 +154,8 @@ jobs:
           set -euo pipefail
           laptop=$(dpkg-deb -f dist/*.deb Version)
           tag=laptop-$laptop-ipad-$IPAD
-          deb=ipad-display_${laptop}_amd64.deb
-          ipa=IpadDisplay_${IPAD}_unsigned.ipa
+          deb=blood-display_${laptop}_amd64.deb
+          ipa=BloodDisplay_${IPAD}_unsigned.ipa
           mv ipad/IpadDisplay.ipa "dist/$ipa"
           (cd dist && sha256sum "$deb" "$ipa" | tee SHA256SUMS.txt)
           repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
@@ -188,7 +188,7 @@ jobs:
             echo "Program laptop berlisensi [GPL-3.0]($repo/blob/$GITHUB_SHA/linux/LICENSE). Lisensi app iPad belum dipilih."
           } > catatan.md
           cat catatan.md >> "$GITHUB_STEP_SUMMARY"
-          { echo "TAG=$tag"; echo "JUDUL=iPad Display: laptop $laptop, iPad $IPAD"; } >> "$GITHUB_ENV"
+          { echo "TAG=$tag"; echo "JUDUL=Blood Display: laptop $laptop, iPad $IPAD"; } >> "$GITHUB_ENV"
       - name: Buat rilis
         run: |
           set -euo pipefail

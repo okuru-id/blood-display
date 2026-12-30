@@ -42,7 +42,7 @@ plistlib.dump({"items": [{
         "bundle-identifier": bundle,
         "bundle-version": info["CFBundleShortVersionString"],
         "kind": "software",
-        "title": "iPad Display",
+        "title": "Blood Display",
     },
 }]}, open(manifest, "wb"))
 PY

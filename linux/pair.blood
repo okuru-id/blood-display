@@ -195,7 +195,7 @@ pub fn pair_pad(o: Options) needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Cl
             step = if open { "code" } else { "page" }
             if step != told {
                 told = step.clone()
-                say(if open { "type the six digits that ${at.name} shows, then press Enter:" } else { "on ${at.name}, open iPad Display and tap 'Pasangkan laptop'${if detail.is_empty() { "" } else { " ($detail)" }}" })
+                say(if open { "type the six digits that ${at.name} shows, then press Enter:" } else { "on ${at.name}, open Blood Display and tap 'Pasangkan laptop'${if detail.is_empty() { "" } else { " ($detail)" }}" })
                 if !tell(o, pair_event(step, at.name, at.id)) { return }
             }
             if open {
@@ -234,7 +234,7 @@ pub fn pair_pad(o: Options) needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Cl
             }
         } else if told != step {
             told = step.clone()
-            say("looking for an iPad with iPad Display open and Wi-Fi on in it")
+            say("looking for an iPad with Blood Display open and Wi-Fi on in it")
             if !tell(o, pair_event("search", "", "")) { return }
         }
         // The window closing standard input means that nobody waits for this any more.

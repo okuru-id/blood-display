@@ -56,7 +56,7 @@ struct HomeView: View {
                     Text("App akan tertutup sendiri. Laporannya diambil dari Ubuntu untuk memastikan crash bisa dibaca tanpa Mac.")
                 }
             }
-            .navigationTitle("iPad Display")
+            .navigationTitle("Blood Display")
         }
         .sheet(isPresented: Binding { stream.pairingCode != nil } set: { if !$0 { stream.closePairing() } }) {
             PairingView().environmentObject(stream)
@@ -72,7 +72,7 @@ struct HomeView: View {
         case .starting, .playing:
             Label("Menyiapkan sambungan", systemImage: "hourglass")
         case .waiting:
-            Label(stream.wifiOn ? "Siap. Tekan Sambungkan di iPad Display pada laptop." : "Siap. Colok kabel, lalu tekan Sambungkan di iPad Display pada laptop.", systemImage: "cable.connector")
+            Label(stream.wifiOn ? "Siap. Tekan Sambungkan di Blood Display pada laptop." : "Siap. Colok kabel, lalu tekan Sambungkan di Blood Display pada laptop.", systemImage: "cable.connector")
         case let .blocked(why):
             Label(why, systemImage: "exclamationmark.triangle")
         }

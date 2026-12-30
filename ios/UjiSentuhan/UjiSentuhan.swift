@@ -8,7 +8,7 @@ final class UjiSentuhan: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         // Judul halaman utama hilang begitu layar laptop tampil.
-        let home = app.staticTexts["iPad Display"].firstMatch
+        let home = app.staticTexts["Blood Display"].firstMatch
         XCTAssertTrue(home.waitForExistence(timeout: 30))
         XCTAssertTrue(home.waitForNonExistence(timeout: 60))
         sleep(2)

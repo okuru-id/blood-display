@@ -1,8 +1,8 @@
-/// The window of ipad-display: finds iPads, connects, shows how it goes. The streaming is done by the
-/// `ipad-display` command, which this starts and stops.
+/// The window of blood-display: finds iPads, connects, shows how it goes. The streaming is done by the
+/// `blood-display` command, which this starts and stops.
 Package {
     name: "ipad_display_gui"
-    version: "0.7.0"
+    version: "0.8.0"
     toolchain: "0.0.26"
     entry: "ipad_display_gui.main"
     ffi: Ffi {

@@ -1,17 +1,17 @@
-/// `ipad-display`: an iPad as a second screen for GNOME, with the app iPad Display on the iPad.
+/// `blood-display`: an iPad as a second screen for GNOME, with the app Blood Display on the iPad.
 ///
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display
 
-const USAGE: str = "ipad-display 0.7.0: use an iPad as a second GNOME screen
+const USAGE: str = "blood-display 0.8.0: use an iPad as a second GNOME screen
 
-The iPad runs our app iPad Display, over the cable or over Wi-Fi. For Wi-Fi, pair it once.
+The iPad runs our app Blood Display, over the cable or over Wi-Fi. For Wi-Fi, pair it once.
 
-  ipad-display doctor           check this computer, change nothing
-  ipad-display list             show the iPads on the cable and on the network
-  ipad-display pair             pair an iPad for Wi-Fi, with the six digits it shows
-  ipad-display forget [NAME]    forget a paired iPad
-  ipad-display run [options]    start (Ctrl+C stops it and removes the screen)
+  blood-display doctor           check this computer, change nothing
+  blood-display list             show the iPads on the cable and on the network
+  blood-display pair             pair an iPad for Wi-Fi, with the six digits it shows
+  blood-display forget [NAME]    forget a paired iPad
+  blood-display run [options]    start (Ctrl+C stops it and removes the screen)
 
 options for run:
   --usb               only over the cable
@@ -48,7 +48,7 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
         if a == "--wifi" { o.via = "wifi"; continue }
         if a == "--events" { o.events = true; continue }
         if a == "--verbose" { o.verbose = true; continue }
-        if i >= args.len() { fail Trouble.new("$a is unknown or needs a value (see ipad-display --help)") }
+        if i >= args.len() { fail Trouble.new("$a is unknown or needs a value (see blood-display --help)") }
         let v = args[i].clone()
         i += 1
         match a {
@@ -79,7 +79,7 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
             "--seconds" => o.seconds = whole(a, v, 1, 86400)?,
             "--size" => o.size = share(a, v, 0.25, 1.0)?,
             "--scale" => o.scale = share(a, v, 1.0, 4.0)?,
-            _ => fail Trouble.new("unknown option $a (see ipad-display --help)"),
+            _ => fail Trouble.new("unknown option $a (see blood-display --help)"),
         }
     }
     move o
@@ -141,7 +141,7 @@ pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, st
     let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(if cable.is_empty() { e.what } else { "$cable; and ${e.what}" }) } }
     let .Some(pad) = choose_pad(pads, o, known_pads(o.keys)) else {
         let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
-        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open iPad Display on it, with Wi-Fi on in the app and on the same network, or give the address with --host")
+        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open Blood Display on it, with Wi-Fi on in the app and on the same network, or give the address with --host")
     }
     if pad.ours && !known_id(known_pads(o.keys), pad.id) { fail Trouble.new(NOT_PAIRED) }
     if !quiet { say("connecting to ${pad.name} (${pad.ip}) over the network${if pads.len() > 1 { "; choose another of the ${pads.len()} with --ipad" } else { "" }}") }
@@ -278,10 +278,10 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, s
     match move found {
         .Err(e) => say("--   network: ${e.what}"),
         .Ok(pads) => {
-            if pads.len() == 0 { say("--   network: no iPad answered (is Wi-Fi on in the app iPad Display?)") }
+            if pads.len() == 0 { say("--   network: no iPad answered (is Wi-Fi on in the app Blood Display?)") }
             for pad in pads {
                 if pad.ours && !known_id(known_pads(o.keys), pad.id) {
-                    say("--   network: ${pad.name} at ${pad.ip} is not paired yet: ipad-display pair")
+                    say("--   network: ${pad.name} at ${pad.ip} is not paired yet: blood-display pair")
                     continue
                 }
                 let r = try {
@@ -302,9 +302,9 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, s
     }
     if !reached {
         good = false
-        mark(false, "iPad", "open iPad Display on it, then use the cable, or pair it for Wi-Fi with 'ipad-display pair'")
+        mark(false, "iPad", "open Blood Display on it, then use the cable, or pair it for Wi-Fi with 'blood-display pair'")
     }
-    say(if good { "ready: start it with 'ipad-display run'" } else { "not ready: see the FAIL lines above" })
+    say(if good { "ready: start it with 'blood-display run'" } else { "not ready: see the FAIL lines above" })
     if good { 0 } else { 1 }
 }
 
@@ -334,7 +334,7 @@ priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, st
         n += 1
         let _ = std.sys.Stdio.write_out_or_broken_pipe("network  ${p.ip}  ${p.name}${if !p.ours { "  (OpenDisplay)" } else if known_id(known_pads(o.keys), p.id) { "  (paired)" } else { "  (not paired)" }}\n") ?? false
     }
-    if n == 0 { say("no iPad found: open iPad Display on it, then use the cable, or the same Wi-Fi with Wi-Fi on in the app") }
+    if n == 0 { say("no iPad found: open Blood Display on it, then use the cable, or the same Wi-Fi with Wi-Fi on in the app") }
     if n == 0 { 1 } else { 0 }
 }
 
