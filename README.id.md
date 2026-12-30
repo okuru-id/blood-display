@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md">English</a> · Bahasa Indonesia</p>
 
-<p align="center">Jadikan iPad layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi.</p>
+<p align="center">Jadikan iPad atau perangkat Android layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi.</p>
 
 <p align="center">
   <a href="https://github.com/okuru-id/blood-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/blood-display?label=rilis" alt="Rilis terbaru"></a>
@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="#memasang">Memasang</a> · <a href="#mulai-memakai">Mulai memakai</a> · <a href="#status-dan-batasan">Status dan batasan</a> · <a href="#membangun-dari-sumber">Membangun dari sumber</a> · <a href="#lisensi">Lisensi</a>
+  <a href="#memasang">Memasang</a> · <a href="#mulai-memakai">Mulai memakai</a> · <a href="#pemecahan-masalah">Pemecahan masalah</a> · <a href="#status-dan-batasan">Status dan batasan</a> · <a href="#membangun-dari-sumber">Membangun dari sumber</a> · <a href="#lisensi">Lisensi</a>
 </p>
 
 ![Jendela Blood Display di laptop: memilih iPad, tersambung, dan mode Kendali iPad](docs/jendela.png)
 
 <p align="center"><sub>Jendela Blood Display di laptop, dengan nama iPad dan angka contoh.</sub></p>
 
-Blood Display terdiri dari program di laptop dan app di iPad. Keduanya tersambung langsung, tanpa server di tengah. Keduanya tersedia dalam bahasa Indonesia dan Inggris, mengikuti bahasa laptop dan iPad.
+Blood Display terdiri dari program di laptop dan app di iPad atau perangkat Android. Keduanya tersambung langsung, tanpa server di tengah. Keduanya tersedia dalam bahasa Indonesia dan Inggris, mengikuti bahasa laptop dan perangkat.
 
 ## Fitur
 
@@ -37,6 +37,7 @@ Blood Display terdiri dari program di laptop dan app di iPad. Keduanya tersambun
 |---|---|
 | **Laptop** | Ubuntu 26.04 dengan GNOME (Wayland), Intel atau AMD 64-bit |
 | **iPad** | iPadOS 17.4 atau lebih baru |
+| **Android** | Android 13 atau lebih baru (API 33); kabel USB menyambung lewat `adb forward`, lihat [Di Android](#di-android) |
 | **Akun Apple** | untuk menandatangani app iPad, lihat [Di iPad](#di-ipad) |
 
 ## Memasang
@@ -100,6 +101,24 @@ Yang dibutuhkan: sertifikat development dalam `.p12`, dan profil `.mobileprovisi
 
 Dengan akun gratis, app berhenti bisa dibuka [setelah 7 hari](https://developer.apple.com/support/compare-memberships/). Tekan **Run** lagi untuk memperpanjangnya.
 
+### Di Android
+
+Bangun APK dari sumber ([`android/`](android/README.md)) dan pasang:
+
+```sh
+cd android
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Lewat kabel, teruskan port app-nya, lalu tekan **Sambungkan** di laptop:
+
+```sh
+adb forward tcp:9000 tcp:9000
+```
+
+Lewat Wi-Fi sama seperti iPad: nyalakan **Sambungan Wi-Fi** di app, tekan **Pasangkan** di laptop, ketuk **Pasangkan laptop** di Android, lalu ketik kode 6 angkanya di laptop.
+
 ## Mulai memakai
 
 1. Buka **Blood Display** di iPad dan di laptop.
@@ -114,15 +133,55 @@ Dengan akun gratis, app berhenti bisa dibuka [setelah 7 hari](https://developer.
 
 Kalau ada yang tidak jalan, `blood-display doctor` memeriksa laptopmu tanpa mengubah apa pun. Penjelasan lengkapnya di [`linux/README.md`](linux/README.md), dan perubahan tiap versi di [CHANGELOG.id.md](CHANGELOG.id.md).
 
+## Pemecahan masalah
+
+### Wi-Fi sempat tersambung lalu terputus (bug TDLS di sebagian driver Wi-Fi)
+
+Di sebagian driver Wi-Fi Linux (misalnya `rtw89_8852be`), TDLS (Tunneled Direct Link Setup) bisa gagal memasang kuncinya tapi meninggalkan entri `TDLS peer: yes` yang nyangkut. Perangkat tetap terlihat di Blood Display (karena pencarian lewat multicast melalui access point), tetapi trafik langsung antara laptop dan perangkat terhenti.
+
+1. Cari nama antarmuka Wi-Fi dengan `iw dev` (ganti `<iface>` di bawah dengan nama itu).
+
+2. Periksa entri TDLS yang nyangkut dan error kunci di log:
+
+   ```sh
+   iw dev <iface> station dump | grep -E "Station|TDLS|tx failed"
+   journalctl -b -u wpa_supplicant | grep TDLS
+   ```
+
+   Tandanya adalah `TDLS peer: yes` dengan `tx failed` yang terus naik dan `Failed to set TPK to the driver` di log.
+
+3. Matikan TDLS lalu lakukan *reassociate* untuk membersihkan entri yang nyangkut:
+
+   ```sh
+   sudo wpa_cli -i <iface> set tdls_disabled 1
+   sudo wpa_cli -i <iface> reassociate
+   ```
+
+   Tunggu beberapa detik, lalu jalankan lagi `iw dev <iface> station dump | grep -E "Station|TDLS"`. Seharusnya hanya tersisa access point (`TDLS peer: no`). Kalau sambungan masih gagal, matikan lalu nyalakan Wi-Fi di ponsel atau tablet untuk membersihkan sesi TDLS di sisi perangkat.
+
+4. Supaya tetap mati setelah putus-sambung atau reboot, tambahkan skrip dispatcher NetworkManager:
+
+   ```sh
+   sudo tee /etc/NetworkManager/dispatcher.d/99-disable-tdls >/dev/null <<'EOF'
+   #!/bin/sh
+   iface=<iface>
+   if [ "$1" = "$iface" ] && [ "$2" = "up" ]; then
+       /usr/sbin/wpa_cli -i "$iface" set tdls_disabled 1 >/dev/null 2>&1 || true
+   fi
+   EOF
+   sudo chmod +x /etc/NetworkManager/dispatcher.d/99-disable-tdls
+   ```
+
 ## Status dan batasan
 
 Blood Display masih eksperimen.
 
 | Bagian | Sudah dicoba di |
 |---|---|
-| Layar tambahan lewat kabel | iPad sungguhan |
+| Layar tambahan lewat kabel | iPad sungguhan; emulator Android lewat `adb forward` |
 | Kendali iPad lewat Bluetooth | iPad sungguhan; pengaturan kecepatan kursornya baru di simulasi |
 | Wi-Fi, sentuhan, dan keyboard iPad | simulator iPad dan iPad tiruan, belum di iPad sungguhan |
+| App Android (kabel, sentuhan) | emulator Android, belum di perangkat Android sungguhan |
 
 - Hanya untuk GNOME di Wayland. KDE, X11, dan distro lain belum didukung.
 - Tekanan dan kemiringan Apple Pencil belum dipakai: Pencil bekerja seperti mouse.
@@ -134,6 +193,7 @@ Blood Display masih eksperimen.
 |---|---|
 | [`linux/`](linux/README.md) | program laptop, ditulis dalam [Blood](https://github.com/anomalyco/blood) dengan sedikit C |
 | [`ios/`](ios/README.md) | app iPad, ditulis dalam Swift |
+| [`android/`](android/README.md) | app Android, ditulis dalam Kotlin |
 | [`docs/`](docs/pengembangan.md) | cara membuat rilis dan catatan pengembangan |
 
 Perintah build dan ujinya ada di README masing-masing folder.
@@ -143,4 +203,4 @@ Perintah build dan ujinya ada di README masing-masing folder.
 Kedua folder adalah program terpisah.
 
 - **`linux/`:** [GPL-3.0](linux/LICENSE). Protokolnya mengikuti [OpenDisplay](https://github.com/peetzweg/opendisplay); sumber lain disebut di [`linux/README.md`](linux/README.md#lisensi).
-- **`ios/`:** lisensinya belum dipilih, dan GPL-3.0 di atas tidak berlaku untuknya.
+- **`ios/` dan `android/`:** lisensinya belum dipilih, dan GPL-3.0 di atas tidak berlaku untuknya.

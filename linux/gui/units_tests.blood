@@ -17,7 +17,8 @@ test "the list of iPads is read" {
     let some = read_pads("{\"ev\":\"pads\",\"list\":[{\"way\":\"wifi\",\"id\":\"A\",\"name\":\"iPad \\\"K\\\"\",\"ip\":\"10.0.0.2:9000\"}]}")
     assert some == .Some([Pad { way: "wifi", id: "A", name: "iPad \"K\"", ip: "10.0.0.2:9000", app: "" }])
     assert read_pads("{\"ev\":\"stats\"}") == .None
-    assert pad_words(Pad { way: "usb", id: "", name: "iPad", ip: "" }, true).len() == 0
+    assert pad_words(Pad { way: "usb", id: "", name: "iPad", ip: "" }, true) == ["--usb"]
+    assert pad_words(Pad { way: "usb", id: "UDID1", name: "iPad", ip: "" }, true) == ["--usb", "--ipad", "UDID1"]
 }
 
 test "control choices become options" {
@@ -34,7 +35,9 @@ test "the tray offers what can be done now" {
     assert off.starts_with("-${ID_TELL} Belum tersambung\n0\n${ID_LAST} Sambungkan layar ke iPad Rumah\n")
     assert off.contains("Pasangkan Kendali iPad") && off.ends_with("${ID_QUIT} Keluar")
     assert tray_menu(.Id, "", false, false, "", true).contains("${ID_LAST} Sambungkan layar tambahan…\n${ID_FLIP} Nyalakan")
-    assert tray_menu(.Id, "", true, false, "", true).contains("${ID_STOP} Putuskan")
+    assert tray_menu(.Id, "", true, false, "", true).contains("${ID_STOP} Putuskan layar tambahan")
+    assert tray_menu(.Id, "", true, false, "", true, true).contains("${ID_STOP} Putuskan semua layar")
+    assert tray_menu(.En, "", true, false, "", true, true).contains("${ID_STOP} Disconnect all screens")
     let english = tray_menu(.En, "Not connected", false, false, "Home iPad", true)
     assert english.starts_with("-${ID_TELL} Not connected\n0\n${ID_LAST} Connect the screen to Home iPad\n${ID_FLIP} Turn on iPad control\n")
     assert english.ends_with("${ID_SHOW} Open window\n${ID_QUIT} Quit")
@@ -69,8 +72,10 @@ test "a long reason is cut" {
 test "an iPad is asked for by what is certain" {
     let ours = Pad { way: "wifi", id: "ab12", name: "iPad", ip: "" }
     let other = Pad { way: "wifi", id: "X", name: "iPad K", ip: "", app: "OpenDisplay" }
-    assert pad_words(ours, false) == ["--ipad", "ab12"] && pad_words(ours, true) == ["--wifi", "--ipad", "ab12"]
-    assert pad_words(other, false) == ["--ipad", "iPad K"]
+    assert pad_words(ours, false) == ["--wifi", "--ipad", "ab12"] && pad_words(ours, true) == ["--wifi", "--ipad", "ab12"]
+    assert pad_words(other, false) == ["--wifi", "--ipad", "iPad K"]
+    assert same_device(ours, Pad { way: "usb", id: "ab12", name: "iPad", ip: "" })
+    assert !same_device(ours, Pad { way: "wifi", id: "cd34", name: "iPad", ip: "" })
     assert read_pads("{\"ev\":\"pads\",\"list\":[],\"paired\":[{\"id\":\"ab12\",\"name\":\"iPad\"}]}", "paired") == .Some([Pad { way: "", id: "ab12", name: "iPad", ip: "" }])
     assert six_digits("123 456") == "123456" && six_digits("12345") == "" && six_digits("12345x") == ""
 }

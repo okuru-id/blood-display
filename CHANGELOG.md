@@ -4,6 +4,66 @@ English · [Bahasa Indonesia](CHANGELOG.id.md)
 
 Every change to Blood Display that its users will notice, newest version first. How to write it is in [AGENTS.md](AGENTS.md#menulis-changelog).
 
+## 0.11.1 (2026-12-30)
+
+### Changed
+
+- Labels and messages on the **Extra screen** page now say **Blood** instead of **iPad** where they apply to any device running Blood Display (while **iPad control** stays unchanged).
+
+### Fixed
+
+- The connected summary now reads **1 device connected** instead of **1 devices connected**.
+
+## 0.11.0 (2026-12-30)
+
+### Added
+
+- You can now connect more than one iPad or Android device at the same time from the desktop window, with **Disconnect** per device and **Disconnect all** when several are active.
+- Each connected device keeps its own status and live frame rate, delay, and rate inside its row, and USB devices are targeted by their own ID so cables and Wi-Fi sessions stay separate.
+
+### Not yet tested
+
+- Connecting two or more real devices at the same time has not been tried on physical hardware yet.
+
+## 0.10.4 (2026-12-30)
+
+### Fixed
+
+- When more than one device is found over Wi-Fi, the list now stays in a fixed order instead of swapping rows between refreshes.
+
+## 0.10.3 (2026-12-30)
+
+### Fixed
+
+- Android devices plugged in over USB now connect even when `usbmuxd` is not running (which is the default on Ubuntu when no iPad is plugged in), instead of failing or getting stuck trying Wi-Fi.
+- During Wi-Fi pairing, the window now reports when the device cannot be reached instead of staying stuck on **Open the code page on the device**.
+
+## 0.10.2 (2026-12-30)
+
+### Fixed
+
+- Android devices plugged in over USB are now shown and can connect even when port 9000 is already used by another program, by reusing an existing forward or picking a free local port.
+- Android devices (such as Samsung phones) now appear over Wi-Fi, by asking with standard multicast queries and ignoring looped-back questions.
+
+## 0.10.1 (2026-12-30)
+
+### Fixed
+
+- **Android detection:** the laptop now finds Android devices on the network as reliably as iPads. It asks from the mDNS port that Android answers, and no longer stops searching as soon as an iPad answers first.
+
+## 0.10.0 (2026-12-30)
+
+An Android app joins the iPad app.
+
+### Added
+
+- **Android app:** an Android phone or tablet can now be the laptop's second screen, over the cable (adb forward) or encrypted Wi-Fi. Install it with `adb install`, then press **Connect** on the laptop.
+- **The laptop finds Androids too:** the window's list, `blood-display list` and `doctor` now show Android devices on the cable and on the network, next to iPads.
+
+### Not yet tested
+
+- The Android app has only been tried in an emulator with a simulated laptop (cable, video, touch). Wi-Fi pairing and the Android cursor path have unit tests but no run on a real Android device.
+
 ## 0.9.0 (2026-12-30)
 
 Blood Display in English and Indonesian.

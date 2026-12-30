@@ -3,7 +3,7 @@
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display
 
-const USAGE: str = "blood-display 0.9.0: use an iPad as a second GNOME screen
+const USAGE: str = "blood-display 0.11.1: use an iPad or Android as a second GNOME screen
 
 The iPad runs our app Blood Display, over the cable or over Wi-Fi. For Wi-Fi, pair it once.
 
@@ -125,10 +125,50 @@ pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, st
     let cable = ""
     if o.via != "wifi" {
         let got = try {
-            let devices = usb_devices(o.usbmuxd)?
-            if devices.len() == 0 { fail Trouble.new("no iPad on the cable: use a data cable, unlock the iPad and tap Trust") }
-            if !quiet { say("connecting to the iPad over the cable") }
-            usb_connect(o.usbmuxd, devices[0])?
+            let want = o.ipad.clone()
+            let ipad_try = try usb_devices(o.usbmuxd)
+            let androids = adb_serials()
+            if !want.is_empty() {
+                let matched_ipad: Option<UsbDevice> = .None
+                if ipad_try is .Ok(devices) {
+                    for d in devices {
+                        if d.udid == want { matched_ipad = .Some(d.clone()); break }
+                    }
+                }
+                if matched_ipad is .Some(d) {
+                    if !quiet { say("connecting to the iPad over the cable") }
+                    usb_connect(o.usbmuxd, d)?
+                } else {
+                    let matched_android = ""
+                    for s in androids {
+                        if s == want { matched_android = s.clone(); break }
+                    }
+                    if !matched_android.is_empty() {
+                        if !quiet { say("connecting to the Android over the cable") }
+                        adb_connect_serial(matched_android)?
+                    } else {
+                        fail Trouble.new("no device '$want' on the cable")
+                    }
+                }
+            } else {
+                match move ipad_try {
+                    .Ok(devices) if devices.len() > 0 => {
+                        if !quiet { say("connecting to the iPad over the cable") }
+                        usb_connect(o.usbmuxd, devices[0])?
+                    }
+                    .Ok(_) => {
+                        // No iPad on the cable: an Android on a cable is the other way there.
+                        if !quiet { say("connecting to the Android over the cable") }
+                        adb_connect()?
+                    }
+                    .Err(e) => {
+                        // On Ubuntu usbmuxd stops when no iPad is plugged in; still try Android over adb.
+                        if androids.len() == 0 { fail Trouble.new(e.what.clone()) }
+                        if !quiet { say("connecting to the Android over the cable") }
+                        adb_connect_serial(androids[0])?
+                    }
+                }
+            }
         }
         match move got {
             .Ok(p) => { return move p }
@@ -271,7 +311,21 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, s
             reached = true
             mark(true, "cable", about(h))
         }
-        .Err(e) => say("--   cable: ${e.what}"),
+        .Err(_) => {
+            let android = try {
+                let p = adb_connect()?
+                let h = await_hello(mut p) catch { e => { p.close(); fail e } }
+                p.close()
+                move h
+            }
+            match move android {
+                .Ok(h) => {
+                    reached = true
+                    mark(true, "cable (Android)", about(h))
+                }
+                .Err(e) => say("--   cable: ${e.what}"),
+            }
+        }
     }
     say("     wifi: ${wifi_note(SYSTEM_BUS) ?? "this computer uses none, or NetworkManager does not say"}")
     let found = try find_pads("", 2500)
@@ -316,10 +370,11 @@ priv fn about(h: Hello) -> str {
 priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Clock } {
     while o.events {
         let items: Vec<str> = []
-        for d in usb_devices(o.usbmuxd) ?? [] { items.push("{\"way\":\"usb\",\"id\":${quoted(d.udid)},\"name\":\"iPad\",\"ip\":\"\",\"app\":\"\"}") }
+        for d in usb_devices(o.usbmuxd) ?? [] { items.push("{\"way\":\"usb\",\"id\":${quoted(d.udid)},\"name\":\"iPad\",\"ip\":\"\",\"app\":\"\",\"kind\":\"ipad\"}") }
+        for s in adb_serials() { items.push("{\"way\":\"usb\",\"id\":${quoted(s)},\"name\":\"Android\",\"ip\":\"\",\"app\":\"\",\"kind\":\"android\"}") }
         let known = known_pads(o.keys)
         // The cable is known at once; the network takes a moment.
-        for p in find_pads("", 1500) ?? [] { items.push("{\"way\":\"${if p.ours && !known_id(known, p.id) { "new" } else { "wifi" }}\",\"id\":${quoted(p.id)},\"name\":${quoted(p.name)},\"ip\":${quoted("${p.ip}:${p.port}")},\"app\":\"${if p.ours { "" } else { "OpenDisplay" }}\"}") }
+        for p in find_pads("", 1500) ?? [] { items.push("{\"way\":\"${if p.ours && !known_id(known, p.id) { "new" } else { "wifi" }}\",\"id\":${quoted(p.id)},\"name\":${quoted(p.name)},\"ip\":${quoted("${p.ip}:${p.port}")},\"app\":\"${if p.ours { "" } else { "OpenDisplay" }}\",\"kind\":\"${p.kind}\"}") }
         let paired: Vec<str> = []
         for k in known { paired.push("{\"id\":${quoted(k.id)},\"name\":${quoted(k.name)}}") }
         if !tell(o, "{\"ev\":\"pads\",\"list\":[${std.text.join(items, ",")}],\"paired\":[${std.text.join(paired, ",")}]}") { return 0 }
@@ -329,6 +384,10 @@ priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, st
     for d in usb_devices(o.usbmuxd) ?? [] {
         n += 1
         let _ = std.sys.Stdio.write_out_or_broken_pipe("cable    ${d.udid}\n") ?? false
+    }
+    for s in adb_serials() {
+        n += 1
+        let _ = std.sys.Stdio.write_out_or_broken_pipe("cable    Android ($s)\n") ?? false
     }
     for p in find_pads("", 2500) ?? [] {
         n += 1

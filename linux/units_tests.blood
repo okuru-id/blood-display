@@ -109,6 +109,99 @@ test "network answers name an iPad" {
     assert pick_pad(pads, "other") is .None
 }
 
+test "network answers name an Android" {
+    let a = Answers.new()
+    let svc = "_blooddisplay\x1f_tcp\x1flocal"
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([0, 0, 0x84, 0, 0, 0, 0, 4, 0, 0, 0, 0])
+    // The service name sits at 12; later names point back at it. `_blooddisplay` is one
+    // byte longer than `_opensidecar`, so the host does not sit at 30 here but at 31.
+    let q = dns_query([(svc, 12)])
+    b.push_bytes(q.view_of()[12..q.len() - 4])
+    b.push_bytes([0, 12, 0, 1, 0, 0, 0, 10, 0, 6, 3, 'P', 'x', 'l', 0xc0, 12])
+    let inst: u8 = (b.len() - 6).to_u8()
+    b.push_bytes([0xc0, inst, 0, 33, 0x80, 1, 0, 0, 0, 10, 0, 11, 0, 0, 0, 0, 0x23, 0x29, 2, 'h', 'O', 0xc0, 31])
+    let host: u8 = (b.len() - 5).to_u8()
+    b.push_bytes([0xc0, host, 0, 1, 0x80, 1, 0, 0, 0, 10, 0, 4, 192, 168, 1, 21])
+    b.push_bytes([0xc0, inst, 0, 16, 0x80, 1, 0, 0, 0, 10, 0, 6, 5, 'i', 'd', '=', 'C', 'd'])
+    a.read(b.view_of())
+    let pads = a.pads()
+    assert pads.len() == 1
+    assert pads[0].name == "Pxl" && pads[0].ip == "192.168.1.21" && pads[0].port == 9001 && pads[0].id == "Cd"
+    assert pads[0].ours && pads[0].kind == "android"
+    assert pick_pad(pads, "pxl") is .Some(_)
+}
+
+priv fn add_test_pad(mut a: Answers, service: str, label: str, ip4: u8, port_lo: u8, id1: u8, id2: u8) {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([0, 0, 0x84, 0, 0, 0, 0, 4, 0, 0, 0, 0])
+    let q = dns_query([(service.clone(), 12)])
+    b.push_bytes(q.view_of()[12..q.len() - 4])
+    let lb = std.bytes.of_str(label)
+    b.push_bytes([0, 12, 0, 1, 0, 0, 0, 10, 0, (lb.len() + 3).to_u8(), lb.len().to_u8()])
+    for ch in lb { b.push_byte(ch) }
+    b.push_bytes([0xc0, 12])
+    let inst: u8 = (b.len() - lb.len() - 3).to_u8()
+    let sep = service.find("\x1f") catch { NotFound { .. } => 0 }
+    let host_off: u8 = (12 + 1 + sep).to_u8()
+    b.push_bytes([0xc0, inst, 0, 33, 0x80, 1, 0, 0, 0, 10, 0, 11, 0, 0, 0, 0, 0x23, port_lo, 2, 'h', ip4, 0xc0, host_off])
+    let host: u8 = (b.len() - 5).to_u8()
+    b.push_bytes([0xc0, host, 0, 1, 0x80, 1, 0, 0, 0, 10, 0, 4, 192, 168, 1, ip4])
+    b.push_bytes([0xc0, inst, 0, 16, 0x80, 1, 0, 0, 0, 10, 0, 6, 5, 'i', 'd', '=', id1, id2])
+    a.read(b.view_of())
+}
+
+test "network answers stay in a fixed order" {
+    let ipad = "_ipaddisplay\x1f_tcp\x1flocal"
+    let android = "_blooddisplay\x1f_tcp\x1flocal"
+    let first = Answers.new()
+    add_test_pad(mut first, ipad, "iPad", 20, 0x29, 'b', '2')
+    add_test_pad(mut first, android, "A51", 21, 0x29, 'a', '1')
+    let second = Answers.new()
+    add_test_pad(mut second, android, "A51", 21, 0x29, 'a', '1')
+    add_test_pad(mut second, ipad, "iPad", 20, 0x29, 'b', '2')
+    let p1 = first.pads()
+    let p2 = second.pads()
+    assert p1.len() == 2 && p2.len() == 2
+    assert p1[0].name == "A51" && p1[1].name == "iPad"
+    assert p1 == p2
+    // Same name across different services falls back to device id.
+    let tied = Answers.new()
+    add_test_pad(mut tied, ipad, "Pad", 30, 0x29, 'z', '9')
+    add_test_pad(mut tied, android, "pad", 31, 0x29, 'a', '1')
+    let pt = tied.pads()
+    assert pt.len() == 2 && pt[0].id == "a1" && pt[1].id == "z9"
+}
+
+test "the adb server's devices are read" {
+    assert adb_device("emulator-5554\tdevice\n") == "emulator-5554"
+    assert adb_device("note\nR58M123\tdevice\nPixel\toffline\n") == "R58M123"
+    assert adb_devices("R58M123\tdevice\nPixel\toffline\nS24XYZ\tdevice\nBad\tunauthorized\n") == ["R58M123", "S24XYZ"]
+    assert adb_device("Pixel\tunauthorized\n") == ""
+    assert adb_device("list of devices attached\n\n") == ""
+    assert adb_device("") == ""
+}
+
+test "existing adb forward ports are reused" {
+    let list = "RR8N205B17Y tcp:19000 tcp:9000\nRR8N205B17Y tcp:19001 tcp:9001\nother tcp:9000 tcp:9000\n"
+    assert adb_forwarded_port(list, "RR8N205B17Y", 9000) == 19000
+    assert adb_forwarded_port(list, "RR8N205B17Y", 9001) == 19001
+    assert adb_forwarded_port(list, "other", 9000) == 9000
+    assert adb_forwarded_port(list, "missing", 9000) == 0
+    assert adb_forwarded_port("", "RR8N205B17Y", 9000) == 0
+}
+
+test "cursor datagrams seal with AES for Android" {
+    provide { Posix } {
+        let key = Vec.filled<u8>(32, 7)
+        let sealed_aes = sealed(key, 7, "{\"type\":\"cursor\"}", true) ?? std.bytes.Bytes.new()
+        // Same outer shape as ChaCha: 8-byte number, then sealed text and a 16-byte tag.
+        assert sealed_aes.len() == 8 + "{\"type\":\"cursor\"}".len() + 16
+        let sealed_chacha = sealed(key, 7, "{\"type\":\"cursor\"}") ?? std.bytes.Bytes.new()
+        assert sealed_chacha.len() == sealed_aes.len()
+    }
+}
+
 test "broken network answers do no harm" {
     let a = Answers.new()
     let loops: Vec<u8> = [0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xc0, 12, 0, 12, 0, 1, 0, 0, 0, 10, 0, 2, 0xc0, 12]

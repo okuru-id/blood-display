@@ -19,6 +19,7 @@ pub extern service Stop {
 
 pub extern service Posix {
     fn socket(domain: i32, ty: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket"
+    fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind"
     fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect"
     fn poll(mut fds: [PollFd], timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll"
     fn read(fd: i32, mut buf: [u8]) -> i64 fails { std.os.Errno } = "read"
@@ -43,6 +44,8 @@ pub extern service Posix {
     fn sha256(data: [u8], mut out: [u8]) -> i32 = "od_sha256"
     fn random(mut out: [u8]) -> i32 = "od_random"
     fn seal(key: [u8], nonce: [u8], data: [u8], mut out: [u8]) -> i64 = "od_seal"
+    /// AES-256-GCM, for the Android app's cursor datagrams (same outer shape).
+    fn seal_aes(key: [u8], nonce: [u8], data: [u8], mut out: [u8]) -> i64 = "od_seal_aes"
     fn private_write(@ptr folder: [u8], @ptr name: [u8], data: [u8]) -> i32 = "od_private_write"
 }
 
@@ -181,6 +184,16 @@ priv fn finish_connect(fd: i32, addr: [u8], timeout_ms: i32) needs { Posix } fai
 /// A datagram socket whose reads never block.
 pub fn open_udp() -> i32 needs { Posix } fails { std.os.Errno } {
     Posix.socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | O_NONBLOCK, 0)?
+}
+
+/// A datagram socket bound to `port` on all interfaces, for mDNS questions that some
+/// responders only answer when they arrive from port 5353 (Samsung's NSD does).
+pub fn open_udp_on(port: u16) -> i32 needs { Posix } fails { std.os.Errno } {
+    let fd = Posix.socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | O_NONBLOCK, 0)?
+    let addr = inet_addr("0.0.0.0", port)?
+    let _ = Posix.setsockopt(fd, 1, 2, [1, 0, 0, 0], 4) ?? 0
+    try { Posix.bind(fd, addr.view_of(), addr.len().to_u32())? } catch { e => { let _ = Posix.close(fd); fail e } }
+    fd
 }
 
 /// What the kernel knows about a TCP connection (`struct tcp_info`, whose layout is kernel ABI).

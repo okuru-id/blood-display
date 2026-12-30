@@ -201,8 +201,8 @@ pub fn App.start_control(mut a: App) needs { Gtk, Gui } {
     let l = a.lang
     a.control.failed = ""
     a.control.stopping = false
-    if a.run != 0 {
-        // One at a time: the control follows once the screen has ended.
+    if a.sessions.len() > 0 {
+        // One at a time: the control follows once all screens have ended.
         a.stop()
         a.control.next = true
         a.show_control(.Starting)

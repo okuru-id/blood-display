@@ -1,0 +1,176 @@
+/// The cable to an Android, spoken to the adb server the way usbmuxd is spoken to for an iPad:
+/// the server listens on 127.0.0.1:5037, takes one length-prefixed request per connection, and
+/// turns `host:forward:tcp:P` into a pipe to port P on the device. Bytes on the forward are not
+/// encrypted, like the iPad's cable.
+namespace ipad_display
+
+/// The app's own port, the same number on the Android as on the iPad.
+pub const ADB_PORT: u16 = 9000
+/// Where the adb server listens on this computer.
+pub const ADB_SERVER_PORT: u16 = 5037
+
+/// The serials of all Android devices ready on a cable, from a `host:devices` answer.
+pub fn adb_devices(devices: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in devices.split("\n") {
+        let parts = line.split("\t")
+        if parts.len() == 2 && parts[1].trim() == "device" && !parts[0].trim().is_empty() {
+            out.push(parts[0].trim().clone())
+        }
+    }
+    move out
+}
+
+/// The serial of the first Android on a cable, from a `host:devices` answer, or "" when there is none.
+/// Lines that are not "serial<tab>device" (offline, unauthorized, the daemon's own notes) are skipped.
+pub fn adb_device(devices: str) -> str {
+    let list = adb_devices(devices)
+    if list.len() > 0 { list[0].clone() } else { "" }
+}
+
+/// One request to the adb server: 4 hex digits of length, then the request; the answer is
+/// "OKAY" or "FAIL" followed by its own length-prefixed text. Commands like `forward` reply
+/// with a second "OKAY" and may omit the trailing length-prefixed port when the forward
+/// already existed. `.None` when the server is not there or rejected the request.
+priv fn adb_send(request: str, double_okay: bool) -> Option<str> needs { Posix } {
+    let p = open_tcp("127.0.0.1", ADB_SERVER_PORT, 3000) catch { _ => { return .None } }
+    let p = move p
+    // The length is four hex digits, zero padded: "host:devices" is 12 = 000c.
+    p.out.push_bytes(hex_prefix(request.len()))
+    p.out.push_str(request)
+    if !p.flush() { p.close(); return .None }
+    if !p.fill_until(4, 3000) { p.close(); return .None }
+    let head = std.text.from_utf8_lossy(p.inb.view_range(0, 4))
+    p.inb.consume(4)
+    if head != "OKAY" {
+        p.close()
+        return .None
+    }
+    if double_okay {
+        if !p.fill_until(4, 3000) { p.close(); return .None }
+        let head2 = std.text.from_utf8_lossy(p.inb.view_range(0, 4))
+        p.inb.consume(4)
+        if head2 != "OKAY" {
+            p.close()
+            return .None
+        }
+    }
+    if !p.fill_until(4, if double_okay { 500 } else { 3000 }) {
+        p.close()
+        return if double_okay { .Some("") } else { .None }
+    }
+    let digits = std.text.from_utf8_lossy(p.inb.view_range(0, 4))
+    p.inb.consume(4)
+    let n = parse_hex4(digits)
+    if n == 0 { p.close(); return .Some("") }
+    if !p.fill_until(n, 3000) { p.close(); return .None }
+    let text = std.text.from_utf8_lossy(p.inb.view_range(0, n))
+    p.inb.consume(n)
+    p.close()
+    .Some(move text)
+}
+
+priv fn adb_ask(request: str) -> str needs { Posix } {
+    adb_send(request, false) ?? ""
+}
+
+priv fn parse_port(s: str) -> u16 {
+    let n = std.num.parse_u64(s.trim()) ?? 0
+    if n > 0 && n < 65536 { n.to_u16() } else { 0 }
+}
+
+/// The local TCP port already forwarded to `tcp:<remote_port>` on `serial`, from a
+/// `list-forward` answer, or 0 when there is none.
+pub fn adb_forwarded_port(list: str, serial: str, remote_port: u16) -> u16 {
+    let want_remote = "tcp:${remote_port.to_u64()}"
+    for line in list.split("\n") {
+        let cols: Vec<str> = []
+        for part in line.trim().split(" ") {
+            if !part.is_empty() { cols.push(part.clone()) }
+        }
+        if cols.len() == 3 && cols[0] == serial && cols[2] == want_remote && cols[1].starts_with("tcp:") {
+            let port = parse_port(cols[1][4..])
+            if port > 0 { return port }
+        }
+    }
+    0
+}
+
+priv fn hex_prefix(n: u64) -> std.bytes.Bytes {
+    let digits = std.bytes.of_str("0123456789abcdef")
+    let b = std.bytes.Bytes.new()
+    b.push_byte(digits[(n >> 12) & 15])
+    b.push_byte(digits[(n >> 8) & 15])
+    b.push_byte(digits[(n >> 4) & 15])
+    b.push_byte(digits[n & 15])
+    move b
+}
+
+priv fn parse_hex4(s: str) -> u64 {
+    let n: u64 = 0
+    for c in std.bytes.of_str(s) {
+        n = n * 16
+        if c >= '0' && c <= '9' { n += (c - '0').to_u64() }
+        else if c >= 'a' && c <= 'f' { n += (c - 'a').to_u64() + 10 }
+        else if c >= 'A' && c <= 'F' { n += (c - 'A').to_u64() + 10 }
+        else { return 0 }
+    }
+    n
+}
+
+/// All Android serials currently on a cable, or empty when the adb server has none to offer.
+pub fn adb_serials() -> Vec<str> needs { Posix } {
+    adb_devices(adb_ask("host:devices"))
+}
+
+/// The Android on a cable, or "" when the adb server has none to offer.
+pub fn adb_serial() -> str needs { Posix } {
+    adb_device(adb_ask("host:devices"))
+}
+
+/// Sets up a forward to `tcp:9000` on that device and returns the local host port, or 0 on failure.
+/// Reuses an existing forward to port 9000 first; otherwise tries port 9000, and falls back to
+/// `tcp:0` (OS-chosen port) when 9000 is already taken on this computer.
+pub fn adb_forward(serial: str) -> u16 needs { Posix } {
+    if serial.is_empty() { return 0 }
+    let existing = adb_forwarded_port(adb_ask("host-serial:$serial:list-forward"), serial, ADB_PORT)
+    if existing > 0 { return existing }
+    let remote = "tcp:${ADB_PORT.to_u64()}"
+    if adb_send("host-serial:$serial:forward:$remote;$remote", true) is .Some(text) {
+        let port = parse_port(text)
+        return if port > 0 { port } else { ADB_PORT }
+    }
+    if adb_send("host-serial:$serial:forward:tcp:0;$remote", true) is .Some(text) {
+        return parse_port(text)
+    }
+    0
+}
+
+/// A pipe to the app on a specific Android serial, through its adb forward.
+pub fn adb_connect_serial(serial: str) -> Pipe needs { Posix } fails { Trouble } {
+    if serial.is_empty() {
+        fail Trouble.new("no Android on the cable: plug in a data cable, unlock it, allow USB debugging, and open Blood Display on it")
+    }
+    let port = adb_forward(serial)
+    if port == 0 {
+        fail Trouble.new("the Android is on a cable, but the forward to it could not be set up: unlock it, allow USB debugging, and keep Blood Display open on it")
+    }
+    // The app listens on 127.0.0.1:9000 on the device; the forward makes this computer's
+    // 127.0.0.1:<port> reach it. peer stays empty: this is a cable, not a radio.
+    let p = open_tcp("127.0.0.1", port, 4000) catch {
+        e => { fail Trouble.new("cannot reach the app on the Android at 127.0.0.1:${port.to_u64()}: ${e.message()}. Is Blood Display open on it, and was USB debugging allowed?") }
+    }
+    let p = move p
+    p.peer = ""
+    move p
+}
+
+/// A pipe to the app on the Android, through the forward. The forward is set up first.
+pub fn adb_connect() -> Pipe needs { Posix } fails { Trouble } {
+    adb_connect_serial(adb_serial())?
+}
+
+/// Whether an Android is on a cable at all (for `list` and the window).
+pub fn adb_present() -> bool needs { Posix } {
+    !adb_serial().is_empty()
+}

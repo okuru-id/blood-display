@@ -144,8 +144,10 @@ pub fn recognise(p: Pipe, folder: str, id: str) -> Known needs { Posix, std.sys.
     fail Trouble.new(NOT_PAIRED)
 }
 
-pub const NOT_PAIRED: str = "the iPad is not paired with this laptop yet: run 'blood-display pair'"
-pub const FORGOTTEN: str = "the iPad no longer knows this laptop: pair it again with 'blood-display pair'"
+/// About the pairing state of the device at the other end, iPad or Android alike; the window
+/// matches on the middle of these, so they stay device-neutral.
+pub const NOT_PAIRED: str = "the device is not paired with this laptop yet: run 'blood-display pair'"
+pub const FORGOTTEN: str = "the device no longer knows this laptop: pair it again with 'blood-display pair'"
 
 /// Connects to a paired iPad.
 pub fn dial_secure(folder: str, ip: str, port: u16, id: str, timeout_ms: u64) -> Pipe needs { Posix, std.sys.Fs } fails { Trouble } {

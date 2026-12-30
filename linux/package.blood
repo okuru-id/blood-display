@@ -1,14 +1,14 @@
 /// Turns an iPad running Blood Display into a second screen for GNOME.
 Package {
     name: "ipad_display"
-    version: "0.9.0"
+    version: "0.11.1"
     toolchain: "0.0.26"
     entry: "ipad_display.main"
     ffi: Ffi {
         symbols: [
-            "socket", "connect", "poll", "read", "send", "close", "fcntl", "ioctl", "getuid", "setsockopt",
+            "socket", "bind", "connect", "poll", "read", "send", "close", "fcntl", "ioctl", "getuid", "setsockopt",
             "getsockopt", "sendto", "if_nametoindex",
-            "od_pw_*", "od_av_*", "od_stop_*", "od_tls_*", "od_sha256", "od_random", "od_seal", "od_private_write",
+            "od_pw_*", "od_av_*", "od_stop_*", "od_tls_*", "od_sha256", "od_random", "od_seal", "od_seal_aes", "od_private_write",
             "avcodec_find_encoder_by_name", "avcodec_alloc_context3", "avcodec_open2",
             "avcodec_send_frame", "avcodec_receive_packet", "avcodec_version",
             "av_packet_alloc", "av_packet_unref", "av_frame_alloc",

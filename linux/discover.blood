@@ -4,8 +4,8 @@
 /// service (Avahi) keeps its port.
 namespace ipad_display
 
-/// OpenDisplay, and our own app Blood Display.
-const SERVICES: [str; 2] = ["_opensidecar._tcp.local", "_ipaddisplay._tcp.local"]
+/// OpenDisplay, our own app Blood Display on iPad, and the same app on Android.
+const SERVICES: [str; 3] = ["_opensidecar._tcp.local", "_ipaddisplay._tcp.local", "_blooddisplay._tcp.local"]
 const DNS_A: u16 = 1
 const DNS_PTR: u16 = 12
 const DNS_TXT: u16 = 16
@@ -20,6 +20,8 @@ pub struct Pad {
     pub id: str
     /// It runs our app, which wants pairing and TLS; otherwise OpenDisplay.
     pub ours: bool
+    /// "ipad" for our iPad app, "android" for our Android app, "" for OpenDisplay.
+    pub kind: str = ""
 }
 
 /// What the answers said so far. Names are kept as written, compared without case.
@@ -100,7 +102,7 @@ pub fn Answers.read(mut a: Answers, d: [u8]) {
         let name = joined(owner.0)
         // A lifetime of zero says goodbye.
         if ttl > 0 {
-            if kind == DNS_PTR && (same_name(name, joined(dotted(SERVICES[0]))) || same_name(name, joined(dotted(SERVICES[1])))) {
+            if kind == DNS_PTR && (same_name(name, joined(dotted(SERVICES[0]))) || same_name(name, joined(dotted(SERVICES[1]))) || same_name(name, joined(dotted(SERVICES[2])))) {
                 if dns_name(d, at) is .Some(t) { a.add_name(joined(t.0)) }
             }
             if kind == DNS_SRV && len >= 7 {
@@ -146,9 +148,37 @@ priv fn lookup(list: Vec<(str, str)>, name: str) -> Option<str> {
 }
 
 /// Whether an announced name belongs to our app.
-priv fn is_ours(name: str) -> bool { lower(name).ends_with("\x1f${joined(dotted(SERVICES[1]))}") }
+priv fn is_ours(name: str) -> bool { lower(name).ends_with("\x1f${joined(dotted(SERVICES[1]))}") || lower(name).ends_with("\x1f${joined(dotted(SERVICES[2]))}") }
 
-/// The iPads whose address is known, in the order they answered.
+/// Which of our apps announced itself: "ipad", "android", or "" for OpenDisplay.
+priv fn kind_of(name: str) -> str {
+    if lower(name).ends_with("\x1f${joined(dotted(SERVICES[2]))}") { "android" } else if lower(name).ends_with("\x1f${joined(dotted(SERVICES[1]))}") { "ipad" } else { "" }
+}
+
+/// Byte-order comparison for ASCII-lowercased text.
+priv fn text_less(a: str, b: str) -> bool {
+    let ab = std.bytes.of_str(a)
+    let bb = std.bytes.of_str(b)
+    let n = std.num.min(ab.len(), bb.len())
+    for i in 0..n {
+        if ab[i] != bb[i] { return ab[i] < bb[i] }
+    }
+    ab.len() < bb.len()
+}
+
+/// Stable ordering for discovered devices: name (without case), then id, address, and port.
+priv fn pad_before(a: Pad, b: Pad) -> bool {
+    let an = lower(a.name)
+    let bn = lower(b.name)
+    if an != bn { return text_less(an, bn) }
+    let ai = lower(a.id)
+    let bi = lower(b.id)
+    if ai != bi { return text_less(ai, bi) }
+    if a.ip != b.ip { return text_less(a.ip, b.ip) }
+    a.port < b.port
+}
+
+/// The iPads whose address is known, kept in a fixed order regardless of when they answered.
 pub fn Answers.pads(a: Answers) -> Vec<Pad> {
     let out: Vec<Pad> = []
     for n in a.names {
@@ -156,17 +186,29 @@ pub fn Answers.pads(a: Answers) -> Vec<Pad> {
             if !same_name(p.0, n) { continue }
             if lookup(a.hosts, p.1) is .Some(ip) {
                 let cut = n.find("\x1f") catch { NotFound { .. } => n.len() }
-                out.push(Pad { name: n[..cut].clone(), ip: move ip, port: p.2, id: lookup(a.ids, n) ?? "", ours: is_ours(n) })
+                out.push(Pad { name: n[..cut].clone(), ip: move ip, port: p.2, id: lookup(a.ids, n) ?? "", ours: is_ours(n), kind: kind_of(n) })
                 break
             }
         }
+    }
+    // Insertion sort keeps the list steady across refreshes with minimal code.
+    let i: u64 = 1
+    while i < out.len() {
+        let j = i
+        while j > 0 && pad_before(out[j], out[j - 1]) {
+            let tmp = out[j].clone()
+            out[j] = out[j - 1].clone()
+            out[j - 1] = move tmp
+            j -= 1
+        }
+        i += 1
     }
     move out
 }
 
 /// The questions still open, as (name, record type).
 priv fn Answers.missing(a: Answers) -> Vec<(str, u16)> {
-    let out: Vec<(str, u16)> = [(joined(dotted(SERVICES[0])), DNS_PTR), (joined(dotted(SERVICES[1])), DNS_PTR)]
+    let out: Vec<(str, u16)> = [(joined(dotted(SERVICES[0])), DNS_PTR), (joined(dotted(SERVICES[1])), DNS_PTR), (joined(dotted(SERVICES[2])), DNS_PTR)]
     for n in a.names {
         let host = ""
         for p in a.places { if same_name(p.0, n) { host = p.1.clone() } }
@@ -178,7 +220,7 @@ priv fn Answers.missing(a: Answers) -> Vec<(str, u16)> {
     move out
 }
 
-/// A packet asking `questions`, answers wanted by unicast.
+/// A packet asking `questions`, with standard multicast replies so Android NSD answers too.
 pub fn dns_query(questions: Vec<(str, u16)>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.new()
     b.push_bytes([0, 0, 0, 0])
@@ -191,7 +233,7 @@ pub fn dns_query(questions: Vec<(str, u16)>) -> std.bytes.Bytes {
         }
         b.push_byte(0)
         b.push_u16_be(q.1)
-        b.push_u16_be(32769)
+        b.push_u16_be(1)
     }
     move b
 }
@@ -227,7 +269,13 @@ pub fn Finder.none() -> Finder {
 
 pub fn Finder.open() -> Finder needs { Posix } fails { Trouble } {
     let to = inet_addr("224.0.0.251", 5353) catch { e => { fail Trouble.new(e.message()) } }
-    let fd = open_udp() catch { e => { fail Trouble.new("cannot open a network socket: ${e.message()}") } }
+    // Prefer port 5353: Samsung's NSD only answers questions from there, while iPads and
+    // OpenDisplay answer from any port. If 5353 is taken (Avahi), fall back to an
+    // ephemeral port — the iPads still answer, only Androids may be missed then.
+    let fd = try {
+        let bound = open_udp_on(5353)?
+        bound
+    } catch { _ => open_udp() catch { e => { fail Trouble.new("cannot open a network socket: ${e.message()}") } } }
     let now = std.perf.now_ns()
     Finder { fd, to: move to, answers: Answers.new(), start: now, ask_at: now, wait: 250_000_000, sent: false, known: 0, buf: Vec.filled<u8>(9000, 0) }
 }
@@ -237,16 +285,25 @@ pub fn Finder.close(mut f: Finder) needs { Posix } {
     f.fd = -1
 }
 
-/// Asks when it is time to, and reads what has come. True when there was something.
+/// Asks when it is time to, and reads what has come. True when there was an answer packet.
 pub fn Finder.step(mut f: Finder) -> bool needs { Posix, std.sys.Fs } {
     let now = std.perf.now_ns()
     // A new name brings a new question, which should not wait for the next round.
     if now >= f.ask_at || f.answers.names.len() > f.known {
         f.known = f.answers.names.len()
+        let first = !f.sent
         let q = dns_query(f.answers.missing())
         for name in interfaces() {
             let index = Posix.if_nametoindex(cstr(name))
             if index == 0 { continue }
+            if first {
+                // Join 224.0.0.251 (IP_ADD_MEMBERSHIP = 35) so multicast replies arrive even
+                // when Avahi is not running.
+                let group = std.bytes.Bytes.new()
+                group.push_bytes([224, 0, 0, 251, 0, 0, 0, 0])
+                group.push_u32_le(index)
+                let _ = Posix.setsockopt(f.fd, 0, 35, group.view_of(), 12) ?? 0
+            }
             // struct ip_mreqn: group, own address, interface index.
             let via = std.bytes.Bytes.new()
             via.push_bytes([0, 0, 0, 0, 0, 0, 0, 0])
@@ -258,9 +315,18 @@ pub fn Finder.step(mut f: Finder) -> bool needs { Posix, std.sys.Fs } {
         f.ask_at = now + f.wait
         f.wait = std.num.min(f.wait * 2, 1_000_000_000)
     }
-    let n = Posix.read(f.fd, mut f.buf) ?? 0
-    if n > 0 { f.answers.read(f.buf.view_of()[0..n.to_u64()]) }
-    n > 0
+    // Drain looped-back queries so they don't hide real answers or keep resetting quiet_since.
+    let got = false
+    for _ in 0..32 {
+        let n = Posix.read(f.fd, mut f.buf) ?? 0
+        if n <= 0 { break }
+        let pkt = f.buf.view_of()[0..n.to_u64()]
+        if pkt.len() >= 12 && (pkt[2] & 128) != 0 {
+            f.answers.read(pkt)
+            got = true
+        }
+    }
+    got
 }
 
 /// Asks every network for iPads until `timeout_ms` passes, or one that fits `want` has answered and the
@@ -269,11 +335,20 @@ pub fn find_pads(want: str, timeout_ms: u64) -> Vec<Pad> needs { Posix, std.sys.
     let f = Finder.open()?
     defer { f.close() }
     let deadline = f.start + timeout_ms * 1_000_000
+    // When the answers have been quiet for this long, and at least one wanted pad is
+    // complete, stop early. Android's NSD answers in stages (PTR, then SRV/A/TXT over
+    // several rounds), so an iPad finishing first must not cut the search short.
+    let quiet_for: u64 = 600_000_000
+    let quiet_since: u64 = 0
     while std.perf.now_ns() < deadline {
-        if f.step() { continue }
+        let now = std.perf.now_ns()
+        if f.step() {
+            quiet_since = now
+            continue
+        }
         if wait_fd(f.fd, POLLIN, 50) { continue }
-        // Quiet now: enough if everyone who answered is complete.
-        if std.perf.now_ns() - f.start > 300_000_000 && f.answers.missing().len() == 2 && pick_pad(f.answers.pads(), want) is .Some(_) { break }
+        if quiet_since == 0 { quiet_since = now }
+        if now > f.start + 300_000_000 && now - quiet_since >= quiet_for && f.answers.missing().len() == 3 && pick_pad(f.answers.pads(), want) is .Some(_) { break }
     }
     if !f.sent { fail Trouble.new("this computer is not on a network") }
     f.answers.pads()

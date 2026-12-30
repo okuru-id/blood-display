@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Laptop bezel (top, left, and bottom bars visible behind the secondary display) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M28.92,39.35Q28.92,37.37 30.90,37.37L61.13,37.37Q63.11,37.37 63.11,39.35L63.11,40.20L60.90,40.20L60.90,39.55L31.10,39.55L31.10,58.88L47.90,58.88L47.90,61.00L30.90,61.00Q28.92,61.00 28.92,59.02Z" />
+
+    <!-- Laptop base (left portion visible beside the secondary display) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M26.94,61.35L47.90,61.35L47.90,63.77L26.94,63.77Q25.62,63.77 25.62,62.56Q25.62,61.35 26.94,61.35Z" />
+
+    <!-- Secondary display frame (hollow center via evenOdd) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M53.60,41.86L78.16,41.86Q82.25,41.86 82.25,45.95L82.25,66.54Q82.25,70.63 78.16,70.63L53.60,70.63Q49.51,70.63 49.51,66.54L49.51,45.95Q49.51,41.86 53.60,41.86ZM53.86,44.20Q51.85,44.20 51.85,46.21L51.85,66.28Q51.85,68.29 53.86,68.29L77.90,68.29Q79.91,68.29 79.91,66.28L79.91,46.21Q79.91,44.20 77.90,44.20Z" />
+
+    <!-- Cursor arrow -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M57.96,49.18L57.96,64.56L61.52,61.13L64.03,66.87L66.87,65.62L64.36,59.87L69.05,59.41Z" />
+
+</vector>

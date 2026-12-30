@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blood Display</string>
+    <string name="wifi_permission">Supaya laptopmu bisa menemukan Android ini dan menampilkan layarnya lewat Wi-Fi.</string>
+
+    <string name="section_laptop">Laptop</string>
+    <string name="show_numbers">Tampilkan angka saat tersambung</string>
+    <string name="stop_hint">Untuk berhenti, tekan Putuskan di laptop.</string>
+
+    <string name="section_wifi">Wi-Fi</string>
+    <string name="wifi_connection">Sambungan Wi-Fi</string>
+    <string name="wifi_footer_on">Hanya laptop di daftar ini yang bisa menyambung, dan semua datanya bersandi.</string>
+    <string name="wifi_footer_off">Saat mati, Android ini hanya bisa disambungkan lewat kabel.</string>
+    <string name="pair_a_laptop">Pasangkan laptop</string>
+    <string name="remove">Hapus</string>
+    <string name="remove_confirm">Hapus %1$s?</string>
+    <string name="remove_message">Sambungan Wi-Fi-nya diputus. Untuk memakainya lagi, pasangkan ulang dengan kode baru.</string>
+
+    <string name="section_panel">Panel</string>
+    <string name="window_size">Ukuran jendela</string>
+    <string name="pixels">%1$s piksel</string>
+    <string name="scale">Skala</string>
+    <string name="maximum_refresh_rate">Refresh maksimum</string>
+    <string name="measured_refresh_rate">Refresh terukur</string>
+    <string name="hz">%1$s Hz</string>
+
+    <string name="section_app">App</string>
+    <string name="version">Versi</string>
+    <string name="android">Android</string>
+
+    <string name="section_log">Catatan</string>
+    <string name="log_empty">Belum ada catatan</string>
+    <string name="share_log">Bagikan catatan</string>
+
+    <string name="section_test">Uji</string>
+    <string name="make_test_crash">Buat crash uji</string>
+    <string name="test_crash_title">Tutup app dengan crash uji?</string>
+    <string name="test_crash_hint">App akan tertutup sendiri. Laporannya diambil dari Ubuntu untuk memastikan crash bisa dibaca tanpa Mac.</string>
+    <string name="crash">Buat crash</string>
+    <string name="cancel">Batal</string>
+    <string name="close">Tutup</string>
+
+    <string name="pairing_hint">Pilih Android ini di Blood Display pada laptop, lalu ketik kode ini di sana.</string>
+    <string name="pairing_page_hint">Kode berganti setiap kali dicoba. Halaman ini tertutup sendiri sesudah 3 menit.</string>
+
+    <string name="state_starting">Menyiapkan sambungan</string>
+    <string name="state_waiting_cable">Siap. Colok kabel, lalu tekan Sambungkan di Blood Display pada laptop.</string>
+    <string name="state_waiting_wifi">Siap. Tekan Sambungkan di Blood Display pada laptop.</string>
+    <string name="state_playing">Menerima layar laptop, %1$s</string>
+    <string name="reconnecting">Menyambung lagi</string>
+
+    <string name="measuring">menghitung</string>
+    <string name="delay_line">jeda %1$s, terburuk %2$s</string>
+    <string name="decoding_line">dekode %1$s</string>
+
+    <string name="log_opened">app dibuka, versi %1$s</string>
+    <string name="log_stopped_without_notice">sebelumnya app berhenti tanpa pamit: crash, dipasang ulang, atau dihentikan Android</string>
+    <string name="log_background">app ke belakang layar</string>
+    <string name="log_waiting_port">menunggu laptop di port %1$s</string>
+    <string name="log_wifi_ready">Wi-Fi siap di port %1$s</string>
+    <string name="log_receiving">menerima layar laptop, %1$s</string>
+    <string name="log_connection_ended">sambungan selesai: %1$s</string>
+    <string name="log_laptop_paired">laptop dipasangkan: %1$s</string>
+    <string name="log_laptop_removed">laptop dihapus dari daftar Wi-Fi: %1$s</string>
+    <string name="log_window_now">layar menjadi %1$s</string>
+</resources>

@@ -89,6 +89,8 @@ pub struct CursorPath {
     echoes: u64
     /// Our app's key for these datagrams; empty = sent in the clear, as OpenDisplay takes them.
     key: Vec<u8>
+    /// The cipher the pad seals with: ChaCha20-Poly1305 (iPad), AES-GCM (Android).
+    aes: bool = false
 }
 
 pub fn CursorPath.new() -> CursorPath {
@@ -104,6 +106,7 @@ pub fn CursorPath.offer(mut c: CursorPath, link: Pipe, h: Hello) needs { Posix }
     c.close()
     if link.peer.is_empty() || port == 0 { return }
     c.key = if secret { h.cursor_key.clone() } else { [] }
+    c.aes = h.device_kind == "Android"
     c.to = inet_addr(link.peer, port) catch { _ => { return } }
     c.fd = open_udp() catch { _ => { return } }
     // Expedited forwarding: Wi-Fi puts these few bytes ahead of ordinary traffic.
@@ -129,19 +132,20 @@ priv fn CursorPath.post(c: CursorPath, mut link: Pipe, text: str) needs { Posix 
         return
     }
     link.sealed += 1
-    if sealed(c.key, link.sealed, text) is .Some(d) {
+    if sealed(c.key, link.sealed, text, c.aes) is .Some(d) {
         let _ = Posix.sendto(c.fd, d.view_of(), MSG_NOSIGNAL, c.to.view_of(), 16) ?? 0
     }
 }
 
-/// `text` as datagram number `count`.
-pub fn sealed(key: Vec<u8>, count: u64, text: str) -> Option<std.bytes.Bytes> needs { Posix } {
+/// `text` as datagram number `count`. `aes` picks AES-256-GCM (Android) over
+/// ChaCha20-Poly1305 (iPad); the datagram's shape is the same either way.
+pub fn sealed(key: Vec<u8>, count: u64, text: str, aes: bool = false) -> Option<std.bytes.Bytes> needs { Posix } {
     let nonce = std.bytes.Bytes.new()
     nonce.push_u32_be(0)
     nonce.push_u32_be((count >> 32).to_u32())
     nonce.push_u32_be((count & 4_294_967_295).to_u32())
     let out = Vec.filled<u8>(text.len() + 16, 0)
-    let n = Posix.seal(key, nonce.view_of(), std.bytes.of_str(text), mut out)
+    let n = if aes { Posix.seal_aes(key, nonce.view_of(), std.bytes.of_str(text), mut out) } else { Posix.seal(key, nonce.view_of(), std.bytes.of_str(text), mut out) }
     if n <= 0 { return .None }
     let d = std.bytes.Bytes.new()
     d.push_bytes(nonce.view_range(4, 12))

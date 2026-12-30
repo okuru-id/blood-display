@@ -156,7 +156,7 @@ const ALREADY: str = "this iPad is paired already"
 priv fn pairing_target(o: Options) -> Option<Pad> needs { Posix, std.sys.Fs } fails { Trouble } {
     if !o.host.is_empty() {
         let at = host_port(o.host, WIFI_PORT)
-        return .Some(Pad { name: "iPad", ip: at.0, port: at.1, id: "", ours: true })
+        return .Some(Pad { name: "device", ip: at.0, port: at.1, id: "", ours: true, kind: "ipad" })
     }
     let mine: Vec<Pad> = []
     for p in find_pads(o.ipad, 2500)? { if p.ours { mine.push(p.clone()) } }
@@ -192,10 +192,10 @@ pub fn pair_pad(o: Options) needs { Posix, std.sys.Stdio, std.sys.Fs, std.sys.Cl
                     false
                 }
             }
-            step = if open { "code" } else { "page" }
+            step = if !detail.is_empty() { "reach" } else if open { "code" } else { "page" }
             if step != told {
                 told = step.clone()
-                say(if open { "type the six digits that ${at.name} shows, then press Enter:" } else { "on ${at.name}, open Blood Display and tap 'Pasangkan laptop'${if detail.is_empty() { "" } else { " ($detail)" }}" })
+                say(if open { "type the six digits that ${at.name} shows, then press Enter:" } else if !detail.is_empty() { "cannot reach ${at.name} yet: $detail" } else { "on ${at.name}, open Blood Display and tap 'Pasangkan laptop'" })
                 if !tell(o, pair_event(step, at.name, at.id)) { return }
             }
             if open {

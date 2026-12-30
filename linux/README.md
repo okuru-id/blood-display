@@ -3,7 +3,7 @@
 Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
 
 - **Layar tambahan**: iPad jadi layar kedua, lengkap dengan sentuhan dan keyboard iPad, dengan app **Blood Display** kita (folder `ios/`)
-  di iPad, lewat kabel atau Wi-Fi.
+  di iPad, lewat kabel atau Wi-Fi. Perangkat Android bisa juga, dengan app yang sama di folder `android/`, lewat kabel (adb forward) atau Wi-Fi.
 - **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
 
 Programnya ditulis dalam Blood. Masih eksperimen.
@@ -81,9 +81,13 @@ Dari terminal: `ipad-control check`, `run`, dan `forget`; lihat `man ipad-contro
 
 ## Kabel atau Wi-Fi
 
-Lewat Wi-Fi iPad perlu dipasangkan sekali. Nyalakan Wi-Fi di app Blood Display, tekan **Pasangkan** di jendela, ketuk **Pasangkan
-laptop** di iPad, lalu ketik kode 6 angka yang tampil di sana. Dari terminal: `blood-display pair`. Melupakan iPad: **Lupakan** di
+Lewat Wi-Fi iPad juga Android perlu dipasangkan sekali. Nyalakan Wi-Fi di app Blood Display, tekan **Pasangkan** di jendela, ketuk **Pasangkan
+laptop** di perangkat, lalu ketik kode 6 angka yang tampil di sana. Dari terminal: `blood-display pair`. Melupakan perangkat: **Lupakan** di
 jendela, atau `blood-display forget`.
+
+Lewat kabel, Android menyambung lewat adb: laptop bicara langsung ke adb server di `127.0.0.1:5037` dan memasang forward `tcp:9000`
+ke app di Android. Tidak ada `adb forward` manual yang perlu dijalankan lebih dulu — program yang memasangnya. (Kalau port host-nya
+sudah dipakai program lain, forward itu gagal; jalankan app Android-nya di port lain dengan forward manual.)
 
 `run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad yang sudah dipasangkan (Bonjour). Selama memakai
 kabel, sambungan Wi-Fi ke iPad yang sama disiapkan di belakang. Jadi kabel boleh dicabut di tengah pemakaian: gambar pindah ke
@@ -176,7 +180,8 @@ packaging/build-deb.sh        # butuh dpkg-dev
 | `wire.blood` | protokol OpenDisplay, pesan masukan tambahan, dan PNG kursor |
 | `input.blood` | jari, tombol, dan apa yang sedang ditekan iPad |
 | `c/stop.c` | sinyal berhenti sebagai pertanyaan, supaya semua tombol sempat dilepas |
-| `usbmux.blood` | kabel |
+| `usbmux.blood` | kabel iPad (usbmuxd) |
+| `adb.blood` | kabel Android (adb server) |
 | `discover.blood` | mencari iPad di jaringan (mDNS) |
 | `secure.blood`, `pair.blood` | iPad mana yang dikenal, dan pemasangan dengan kode 6 angka |
 | `spare.blood` | sambungan Wi-Fi yang disiapkan selama memakai kabel |
@@ -209,6 +214,10 @@ program macet atau mati, jendela mati, dan pindah antar mode.
 
 Belum: Wi-Fi dengan app Blood Display sungguhan, sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
 dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi melambat.
+
+App Android sudah dicoba di emulator dengan laptop tiruan: kabel lewat forward, video H.264,
+sentuhan multitouch, dan angka laporan. Belum dicoba di perangkat Android sungguhan, dan jalur
+Wi-Fi-nya (pemasangan dengan kode, kursor UDP AES-GCM) baru diuji lewat unit test dan emulator.
 
 ## Lisensi
 

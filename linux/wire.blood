@@ -16,6 +16,8 @@ pub struct Hello {
     /// Pixels per second it decodes; 0 = not said.
     pub max_rate: u64 = 0
     pub hevc: bool = false
+    /// The `device` it named: "iPad", "Android", or whatever it said.
+    pub device_kind: str = ""
     /// UDP port that takes cursor positions; 0 = none.
     pub cursor_port: u16 = 0
     /// Our app: which iPad this is, and the key for cursor datagrams on this connection.
@@ -139,6 +141,7 @@ priv fn parse_hello(c: std.json.Cursor) -> Hello {
     h.height = number(c, "pixelsHigh", 0.0).to_u32()
     h.scale = number(c, "scale", 2.0)
     h.device = c.str_or("device", "") ?? ""
+    h.device_kind = h.device.clone()
     h.pv = number(c, "pv", 1.0).to_u64()
     h.max_fps = number(c, "displayMaxFrameRate", 60.0).to_u32()
     let port = number(c, "cursorPort", 0.0)

@@ -6,7 +6,7 @@
 
 <p align="center">English · <a href="README.id.md">Bahasa Indonesia</a></p>
 
-<p align="center">Turn an iPad into a second screen for your Linux laptop, over the cable or encrypted Wi-Fi.</p>
+<p align="center">Turn an iPad or Android device into a second screen for your Linux laptop, over the cable or encrypted Wi-Fi.</p>
 
 <p align="center">
   <a href="https://github.com/okuru-id/blood-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/blood-display?label=release" alt="Latest release"></a>
@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="#install">Install</a> · <a href="#getting-started">Getting started</a> · <a href="#status-and-limits">Status and limits</a> · <a href="#building-from-source">Building from source</a> · <a href="#license">License</a>
+  <a href="#install">Install</a> · <a href="#getting-started">Getting started</a> · <a href="#troubleshooting">Troubleshooting</a> · <a href="#status-and-limits">Status and limits</a> · <a href="#building-from-source">Building from source</a> · <a href="#license">License</a>
 </p>
 
 ![The Blood Display window on the laptop: choosing an iPad, connected, and iPad control mode](docs/window.png)
 
 <p align="center"><sub>The Blood Display window on the laptop, with example iPad names and numbers.</sub></p>
 
-Blood Display is a program on the laptop and an app on the iPad. The two connect directly, with no server in between. Both are in English and Indonesian, and follow the language of the laptop and the iPad.
+Blood Display is a program on the laptop and an app on the iPad or Android device. The two connect directly, with no server in between. Both are in English and Indonesian, and follow the language of the laptop and the device.
 
 ## Features
 
@@ -37,6 +37,7 @@ Blood Display is a program on the laptop and an app on the iPad. The two connect
 |---|---|
 | **Laptop** | Ubuntu 26.04 with GNOME (Wayland), 64-bit Intel or AMD |
 | **iPad** | iPadOS 17.4 or later |
+| **Android** | Android 13 or later (API 33); a USB cable connects through `adb forward`, see [On Android](#on-android) |
 | **Apple account** | to sign the iPad app, see [On the iPad](#on-the-ipad) |
 
 ## Install
@@ -100,6 +101,24 @@ You need a development certificate as a `.p12` file, and a `.mobileprovision` pr
 
 With a free account, the app stops opening [after 7 days](https://developer.apple.com/support/compare-memberships/). Press **Run** again to renew it.
 
+### On Android
+
+Build the APK from source ([`android/`](android/README.md)) and install it:
+
+```sh
+cd android
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Over the cable, forward the app's port, then press **Connect** on the laptop:
+
+```sh
+adb forward tcp:9000 tcp:9000
+```
+
+Over Wi-Fi it works like the iPad: turn on **Wi-Fi connection** in the app, press **Pair** on the laptop, tap **Pair a laptop** on Android, then type its 6-digit code on the laptop.
+
 ## Getting started
 
 1. Open **Blood Display** on the iPad and on the laptop.
@@ -114,15 +133,55 @@ With a free account, the app stops opening [after 7 days](https://developer.appl
 
 If something does not work, `blood-display doctor` checks your laptop without changing anything. Changes in each version are in the [changelog](CHANGELOG.md).
 
+## Troubleshooting
+
+### Wi-Fi connects briefly then drops (TDLS bug on some Wi-Fi drivers)
+
+On some Linux Wi-Fi drivers (such as `rtw89_8852be`), TDLS (Tunneled Direct Link Setup) can fail to install its encryption key while leaving a stuck `TDLS peer: yes` entry. The device still appears in Blood Display (because discovery uses multicast through the access point), but direct traffic between the laptop and the device stops working.
+
+1. Find your Wi-Fi interface name with `iw dev` (replace `<iface>` below with that name).
+
+2. Check for stuck TDLS entries and key errors:
+
+   ```sh
+   iw dev <iface> station dump | grep -E "Station|TDLS|tx failed"
+   journalctl -b -u wpa_supplicant | grep TDLS
+   ```
+
+   Signs of this issue are `TDLS peer: yes` with rising `tx failed` counts and `Failed to set TPK to the driver` in the log.
+
+3. Disable TDLS and reassociate to clear the stuck peer entries:
+
+   ```sh
+   sudo wpa_cli -i <iface> set tdls_disabled 1
+   sudo wpa_cli -i <iface> reassociate
+   ```
+
+   Wait a few seconds, then check `iw dev <iface> station dump | grep -E "Station|TDLS"` again. Only the access point should remain (`TDLS peer: no`). If the connection still fails, toggle Wi-Fi off and on on the phone or tablet to clear its side of the session.
+
+4. To keep TDLS disabled after reconnecting or rebooting, add a NetworkManager dispatcher script:
+
+   ```sh
+   sudo tee /etc/NetworkManager/dispatcher.d/99-disable-tdls >/dev/null <<'EOF'
+   #!/bin/sh
+   iface=<iface>
+   if [ "$1" = "$iface" ] && [ "$2" = "up" ]; then
+       /usr/sbin/wpa_cli -i "$iface" set tdls_disabled 1 >/dev/null 2>&1 || true
+   fi
+   EOF
+   sudo chmod +x /etc/NetworkManager/dispatcher.d/99-disable-tdls
+   ```
+
 ## Status and limits
 
 Blood Display is still experimental.
 
 | Part | Tried on |
 |---|---|
-| Extra screen over the cable | a real iPad |
+| Extra screen over the cable | a real iPad; the Android emulator over `adb forward` |
 | iPad control through Bluetooth | a real iPad; its pointer speed setting only in simulation |
 | Wi-Fi, touch and iPad keyboard | the iPad simulator and a simulated iPad, not yet a real iPad |
+| Android app (cable, touch) | the Android emulator, not yet a real Android device |
 
 - GNOME on Wayland only. KDE, X11 and other distributions are not supported yet.
 - Apple Pencil pressure and tilt are not used yet: the Pencil works like a mouse.
@@ -134,6 +193,7 @@ Blood Display is still experimental.
 |---|---|
 | [`linux/`](linux/README.md) | the laptop program, written in [Blood](https://github.com/anomalyco/blood) with some C |
 | [`ios/`](ios/README.md) | the iPad app, written in Swift |
+| [`android/`](android/README.md) | the Android app, written in Kotlin |
 | [`docs/`](docs/pengembangan.md) | how releases are made, and development notes |
 
 The build and test commands are in each folder's README. Those pages are in Indonesian.
@@ -143,4 +203,4 @@ The build and test commands are in each folder's README. Those pages are in Indo
 The two folders are separate programs.
 
 - **`linux/`:** [GPL-3.0](linux/LICENSE). Its protocol follows [OpenDisplay](https://github.com/peetzweg/opendisplay); other sources are named in [`linux/README.md`](linux/README.md#lisensi).
-- **`ios/`:** no license has been chosen yet, and the GPL-3.0 above does not apply to it.
+- **`ios/` and `android/`:** no license has been chosen yet, and the GPL-3.0 above does not apply to them.

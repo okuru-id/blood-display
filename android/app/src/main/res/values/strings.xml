@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Blood Display</string>
+    <string name="wifi_permission">Let your laptop find this Android and show its screen on it over Wi-Fi.</string>
+
+    <string name="section_laptop">Laptop</string>
+    <string name="show_numbers">Show numbers while connected</string>
+    <string name="stop_hint">To stop, press Disconnect on the laptop.</string>
+
+    <string name="section_wifi">Wi-Fi</string>
+    <string name="wifi_connection">Wi-Fi connection</string>
+    <string name="wifi_footer_on">Only laptops in this list can connect, and everything they send is encrypted.</string>
+    <string name="wifi_footer_off">While this is off, this Android can only be connected over the cable.</string>
+    <string name="pair_a_laptop">Pair a laptop</string>
+    <string name="remove">Remove</string>
+    <string name="remove_confirm">Remove %1$s?</string>
+    <string name="remove_message">Its Wi-Fi connection will end. To use it again, pair it with a new code.</string>
+
+    <string name="section_panel">Panel</string>
+    <string name="window_size">Window size</string>
+    <string name="pixels">%1$s pixels</string>
+    <string name="scale">Scale</string>
+    <string name="maximum_refresh_rate">Maximum refresh rate</string>
+    <string name="measured_refresh_rate">Measured refresh rate</string>
+    <string name="hz">%1$s Hz</string>
+
+    <string name="section_app">App</string>
+    <string name="version">Version</string>
+    <string name="android">Android</string>
+
+    <string name="section_log">Log</string>
+    <string name="log_empty">No entries yet</string>
+    <string name="share_log">Share log</string>
+
+    <string name="section_test">Test</string>
+    <string name="make_test_crash">Make a test crash</string>
+    <string name="test_crash_title">Close the app with a test crash?</string>
+    <string name="test_crash_hint">The app will close by itself. Its report is then fetched from Ubuntu, to make sure that crashes can be read without a Mac.</string>
+    <string name="crash">Crash</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+
+    <string name="pairing_hint">Choose this Android in Blood Display on the laptop, then type this code there.</string>
+    <string name="pairing_page_hint">The code changes after every try. This page closes by itself after 3 minutes.</string>
+
+    <string name="state_starting">Setting up the connection</string>
+    <string name="state_waiting_cable">Ready. Plug in the cable, then press Connect in Blood Display on the laptop.</string>
+    <string name="state_waiting_wifi">Ready. Press Connect in Blood Display on the laptop.</string>
+    <string name="state_playing">Receiving the laptop\'s screen, %1$s</string>
+    <string name="reconnecting">Reconnecting</string>
+
+    <string name="measuring">measuring</string>
+    <string name="delay_line">delay %1$s, worst %2$s</string>
+    <string name="decoding_line">decoding %1$s</string>
+
+    <string name="log_opened">app opened, version %1$s</string>
+    <string name="log_stopped_without_notice">last time the app stopped without notice: it crashed, was reinstalled, or was stopped by Android</string>
+    <string name="log_background">the app went to the background</string>
+    <string name="log_waiting_port">waiting for the laptop on port %1$s</string>
+    <string name="log_wifi_ready">Wi-Fi ready on port %1$s</string>
+    <string name="log_receiving">receiving the laptop\'s screen, %1$s</string>
+    <string name="log_connection_ended">connection ended: %1$s</string>
+    <string name="log_laptop_paired">laptop paired: %1$s</string>
+    <string name="log_laptop_removed">laptop removed from the Wi-Fi list: %1$s</string>
+    <string name="log_window_now">the window is now %1$s</string>
+</resources>

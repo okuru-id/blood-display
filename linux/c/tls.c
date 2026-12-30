@@ -211,3 +211,22 @@ int64_t od_seal(const uint8_t *key, size_t key_len, const uint8_t *nonce, size_t
     ERR_clear_error();
     return ok ? n + end + 16 : 0;
 }
+
+/* AES-256-GCM with the same shape: sealed bytes, then a 16-byte tag. The Android app
+ * seals cursor datagrams this way, because ChaCha20-Poly1305 is not reachable from
+ * javax.crypto on every Android version; the outer form (number, nonce, sealed, tag)
+ * is kept identical so one reader serves both. */
+int64_t od_seal_aes(const uint8_t *key, size_t key_len, const uint8_t *nonce, size_t nonce_len,
+                    const uint8_t *in, size_t len, uint8_t *out, size_t cap)
+{
+    if (key_len != 32 || nonce_len != 12 || cap < len + 16 || len > 65536)
+        return 0;
+    EVP_CIPHER_CTX *c = EVP_CIPHER_CTX_new();
+    int n = 0, end = 0;
+    int ok = c && EVP_EncryptInit_ex2(c, EVP_aes_256_gcm(), key, nonce, NULL) &&
+             EVP_EncryptUpdate(c, out, &n, in, (int)len) && EVP_EncryptFinal_ex(c, out + n, &end) &&
+             EVP_CIPHER_CTX_ctrl(c, EVP_CTRL_GCM_GET_TAG, 16, out + n + end);
+    EVP_CIPHER_CTX_free(c);
+    ERR_clear_error();
+    return ok ? n + end + 16 : 0;
+}
