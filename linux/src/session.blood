@@ -238,8 +238,7 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
                     say("connection: the cable is in, moving to it")
                     std.mem.swap(mut old, mut link)
                     link = move p
-                    let s = stream_size(n, o.size, fps)
-                    if s.0 != w || s.1 != t {
+                    if is_resized(n, o.size, fps, w, t) {
                         end = .Resized(move n)
                         break
                     }
@@ -256,8 +255,7 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
                 link.close()
                 let (p, n) = spare.take()
                 link = move p
-                let s = stream_size(n, o.size, fps)
-                if s.0 != w || s.1 != t {
+                if is_resized(n, o.size, fps, w, t) {
                     end = .Resized(move n)
                     break
                 }
@@ -280,8 +278,7 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
                 .Some(both) => {
                     let (p, n) = move both
                     link = move p
-                    let s = stream_size(n, o.size, fps)
-                    if s.0 != w || s.1 != t {
+                    if is_resized(n, o.size, fps, w, t) {
                         end = .Resized(move n)
                         break
                     }
@@ -299,6 +296,40 @@ pub fn run_screen(mut link: Pipe, h: Hello, o: Options, address: str, stop_at: u
     bus.pipe.close()
     enc.close()
     r?
+}
+
+priv fn is_resized(n: Hello, size: f64, fps: u32, w: u32, t: u32) -> bool {
+    let s = stream_size(n, size, fps)
+    s.0 != w || s.1 != t
+}
+
+priv fn share_pct(part: u64, total: u64) -> u64 {
+    if total == 0 { 0 } else { part * 100 / total }
+}
+
+priv fn line_limit(radio: bool, rate_bps: u64, period: u64, rtt_us: u64) -> u64 {
+    if !radio { return 49_152 }
+    std.num.max(rate_bps / 8 * (period + std.num.min(rtt_us, 40_000) * 1000) / 1_000_000_000, 24_576)
+}
+
+priv fn next_due_ns(pacing: str, begin: u64, due: u64, period: u64, idle: u64) -> u64 {
+    if pacing == "gap" { return begin + period - 800_000 }
+    if begin > due + period { return begin + period }
+    let next = std.num.max(due + period, begin + period / 2)
+    if idle > 2_000_000 { next - std.num.min((idle - 2_000_000) / 8, 400_000) } else { next }
+}
+
+priv fn capture_stamp(f: FrameInfo, sent_ns: u64) -> str needs { std.sys.Clock } {
+    let shot = if f.pts_ns > 0 { f.pts_ns } else { f.arrived_ns }
+    let wall = wall_ms()
+    let taken_at = wall - (sent_ns - shot).to_f64() / 1.0e6
+    "{\"cap\":${fixed(taken_at, 1)},\"snd\":${fixed(wall, 1)}}"
+}
+
+priv fn stats_event(tm: Timings, secs: f64, delay: str) -> str {
+    let mbps = fixed(tm.bytes.to_f64() * 8.0 / 1.0e6 / secs, 1)
+    let shown_delay = if delay.is_empty() { "0" } else { delay }
+    "{\"ev\":\"stats\",\"fps\":${per(tm.fresh, secs)},\"mbps\":$mbps,\"delay\":$shown_delay,\"held\":${share_pct(tm.waited, tm.offered)}}"
 }
 
 /// Tries for 10 s to reach the iPad again: the same one, where its id is known.
@@ -455,8 +486,7 @@ priv fn stream_loop(
                 match parse_message(d) {
                     .Hello(n) => {
                         screen.let_go(mut bus)
-                        let s = stream_size(n, o.size, fps)
-                        if s.0 != w || s.1 != t { return .Resized(n.clone()) }
+                        if is_resized(n, o.size, fps, w, t) { return .Resized(n.clone()) }
                         if radio { path.offer(link, n) } else if o.via == "auto" {
                             pad = n.id.clone()
                             spare.want(pad, o.keys)
@@ -580,11 +610,7 @@ priv fn stream_loop(
             if o.verbose { say("rate: ${fixed(rate.bps.to_f64() / 1.0e6, 1)} Mbps") }
         }
         // More than this still on its way means the next picture would only wait in line and age.
-        let line_up: u64 = if radio {
-            std.num.max(rate.bps / 8 * (period + std.num.min(tcp.rtt_us, 40_000) * 1000) / 1_000_000_000, 24_576)
-        } else {
-            49_152
-        }
+        let line_up = line_limit(radio, rate.bps, period, tcp.rtt_us)
 
         // A still picture is sent a few times more, so what motion left blurry turns sharp. Once the
         // repeats get small there is nothing left to sharpen.
@@ -619,14 +645,7 @@ priv fn stream_loop(
                 let cost = enc.finish(begin / 1000, want_key, mut packet)?
                 if fresh {
                     let idle = begin - f.ready_ns
-                    if o.pacing == "gap" {
-                        due = begin + period - 800_000
-                    } else if begin > due + period {
-                        due = begin + period
-                    } else {
-                        due = std.num.max(due + period, begin + period / 2)
-                        if idle > 2_000_000 { due -= std.num.min((idle - 2_000_000) / 8, 400_000) }
-                    }
+                    due = next_due_ns(o.pacing, begin, due, period, idle)
                     if !held_back { rate.sent += 1 }
                     tm.offered += 1
                     if last_new > 0 && begin - last_new < 100_000_000 {
@@ -648,14 +667,7 @@ priv fn stream_loop(
                 if cost.key { tm.keys += 1 }
                 last_encode = std.perf.now_ns()
                 // A repeat carries no capture time: the iPad would count its age as delay.
-                let stamp = if fresh {
-                    let shot = if f.pts_ns > 0 { f.pts_ns } else { f.arrived_ns }
-                    let wall = wall_ms()
-                    let taken_at = wall - (last_encode - shot).to_f64() / 1.0e6
-                    "{\"cap\":${fixed(taken_at, 1)},\"snd\":${fixed(wall, 1)}}"
-                } else {
-                    ""
-                }
+                let stamp = if fresh { capture_stamp(f, last_encode) } else { "" }
                 want_key = false
                 fresh = false
                 link.out.push_u32_be((stamp.len() + packet.len()).to_u32())
@@ -695,8 +707,7 @@ priv fn stream_loop(
             // It may have been paired meanwhile.
             if !radio && o.via == "auto" && spare.stand == .Off { spare.want(pad, o.keys) }
             let secs = (now - tm.since).to_f64() / 1.0e9
-            let facts = "{\"ev\":\"stats\",\"fps\":${per(tm.fresh, secs)},\"mbps\":${fixed(tm.bytes.to_f64() * 8.0 / 1.0e6 / secs, 1)},\"delay\":${if delay.is_empty() { "0" } else { delay }},\"held\":${if tm.offered == 0 { 0 } else { tm.waited * 100 / tm.offered }}}"
-            if !tell(o, facts) { return .Done }
+            if !tell(o, stats_event(tm, secs, delay)) { return .Done }
             tm.pictures = Pw.pictures(pw) - made
             tm.skipped = Pw.dropped(pw) - drops
             made += tm.pictures
@@ -705,7 +716,7 @@ priv fn stream_loop(
             if tm.encode.len() > 0 || tm.cursors > 0 {
                 say(tm.line(now, Pw.lost(pw)))
                 if radio {
-                    let share = if tm.offered == 0 { 0 } else { tm.waited * 100 / tm.offered }
+                    let share = share_pct(tm.waited, tm.offered)
                     say("net: rtt ${ms(tcp.rtt_us)} ms (best ${ms(tcp.min_rtt_us)})  resent ${tcp.resent - resent}  pictures held back $share%  limit ${fixed(rate.bps.to_f64() / 1.0e6, 1)} Mbps  cursor ${path.name()}")
                 }
             }

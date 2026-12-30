@@ -53,7 +53,7 @@ cek() {
     paket=$(versi linux/package.blood)
     jendela=$(versi linux/gui/package.blood)
     [ "$paket" = "$jendela" ] || gagal "Versi belum sama: linux/package.blood $paket, linux/gui/package.blood $jendela."
-    grep -q "\"blood-display $paket:" linux/main.blood || gagal "Teks bantuan di linux/main.blood belum menyebut $paket."
+    grep -q "\"blood-display $paket:" linux/src/main.blood || gagal "Teks bantuan di linux/src/main.blood belum menyebut $paket."
     grep -q "\"blood-display $paket\"" linux/packaging/blood-display.1 || gagal "linux/packaging/blood-display.1 belum menyebut $paket."
 
     atas=$(sed -n 's/^## //p' CHANGELOG.md | head -1)

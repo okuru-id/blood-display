@@ -61,7 +61,7 @@ Dengan app Blood Display di iPad:
 App OpenDisplay mengirim satu jari dan scroll saja. Ketikan lewat kabel tidak keluar dari kabel itu, dan tidak pernah dicatat.
 
 Untuk yang mengubah kode: GNOME Shell 50.1 berhenti total (assertion di Mutter) kalau sebuah jari ditekan dua kali tanpa diangkat, atau
-saat ditutup selagi ada jari yang tertinggal. Karena itu semua jari lewat `Held` di `input.blood`, dan sinyal berhenti ditangkap
+saat ditutup selagi ada jari yang tertinggal. Karena itu semua jari lewat `Held` di `src/gnome/input.blood`, dan sinyal berhenti ditangkap
 (`c/stop.c`) sampai semuanya dilepas.
 
 ## Kendali iPad
@@ -175,23 +175,23 @@ packaging/build-deb.sh        # butuh dpkg-dev
 
 | Berkas | Isi |
 |---|---|
-| `main.blood` | perintah, `doctor`, sambung ulang |
-| `session.blood` | satu sesi: gambar, kursor, sentuhan, catatan waktu |
-| `wire.blood` | protokol OpenDisplay, pesan masukan tambahan, dan PNG kursor |
-| `input.blood` | jari, tombol, dan apa yang sedang ditekan iPad |
+| `src/main.blood` | perintah, `doctor`, sambung ulang |
+| `src/session.blood` | satu sesi: gambar, kursor, sentuhan, catatan waktu |
+| `src/transport/wire.blood` | protokol OpenDisplay, pesan masukan tambahan, dan PNG kursor |
+| `src/gnome/input.blood` | jari, tombol, dan apa yang sedang ditekan iPad |
 | `c/stop.c` | sinyal berhenti sebagai pertanyaan, supaya semua tombol sempat dilepas |
-| `usbmux.blood` | kabel iPad (usbmuxd) |
-| `adb.blood` | kabel Android (adb server) |
-| `discover.blood` | mencari iPad di jaringan (mDNS) |
-| `secure.blood`, `pair.blood` | iPad mana yang dikenal, dan pemasangan dengan kode 6 angka |
-| `spare.blood` | sambungan Wi-Fi yang disiapkan selama memakai kabel |
+| `src/transport/usbmux.blood` | kabel iPad (usbmuxd) |
+| `src/transport/adb.blood` | kabel Android (adb server) |
+| `src/transport/discover.blood` | mencari iPad di jaringan (mDNS) |
+| `src/transport/secure.blood`, `src/transport/pair.blood` | iPad mana yang dikenal, dan pemasangan dengan kode 6 angka |
+| `src/spare.blood` | sambungan Wi-Fi yang disiapkan selama memakai kabel |
 | `c/tls.c` | shim C: TLS, sertifikat, dan sandi dari OpenSSL |
-| `net.blood` | bitrate yang mengikuti jaringan, kursor UDP, info Wi-Fi |
-| `dbus.blood`, `mutter.blood` | klien D-Bus dan layar virtual GNOME |
-| `encoder.blood`, `capture.blood`, `sys.blood` | FFmpeg, PipeWire, dan libc lewat FFI |
+| `src/transport/net.blood` | bitrate yang mengikuti jaringan, kursor UDP, info Wi-Fi |
+| `src/gnome/dbus.blood`, `src/gnome/mutter.blood` | klien D-Bus dan layar virtual GNOME |
+| `src/encoder.blood`, `src/gnome/capture.blood`, `src/sys.blood` | FFmpeg, PipeWire, dan libc lewat FFI |
 | `c/pw.c` | shim C: PipeWire memakai callback dan fungsi inline di header |
 | `c/av.c` | shim C: isi struct FFmpeg yang letaknya berubah antar versi |
-| `layout.blood` | letak layar iPad di samping layar lain |
+| `src/gnome/layout.blood` | letak layar iPad di samping layar lain |
 | `gui/` | jendela aplikasi: logika dalam Blood, GTK dan libadwaita lewat FFI, `gui/words.blood` untuk bahasa Inggris dan Indonesia, `gui/c/gui.c` untuk callback, `gui/c/tray.c` untuk ikon tray |
 | `control/` | program `ipad-control`: Bluetooth lewat BlueZ, tepi layar lewat GNOME, proses penjaga. Disalin dari sumbernya sendiri dengan `packaging/take-control.sh`, tanpa perubahan |
 | `packaging/` | paket .deb |

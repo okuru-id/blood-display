@@ -54,25 +54,13 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
         match a {
             "--host" => o.host = move v,
             "--ipad" => o.ipad = move v,
-            "--pacing" => {
-                if v != "even" && v != "gap" { fail Trouble.new("--pacing takes even or gap, not '$v'") }
-                o.pacing = move v
-            }
-            "--position" => {
-                if v != "auto" && v != "left" && v != "right" { fail Trouble.new("--position takes auto, left or right, not '$v'") }
-                o.position = move v
-            }
-            "--fingers" => {
-                if v != "touch" && v != "mouse" { fail Trouble.new("--fingers takes touch or mouse, not '$v'") }
-                o.fingers = move v
-            }
+            "--pacing" => o.pacing = one_of(a, v, ["even", "gap"])?,
+            "--position" => o.position = one_of(a, v, ["auto", "left", "right"])?,
+            "--fingers" => o.fingers = one_of(a, v, ["touch", "mouse"])?,
             "--burst" => o.burst = share(a, v, 1.0, 60.0)?,
             "--usbmuxd" => o.usbmuxd = move v,
             "--encoder" => o.encoder = move v,
-            "--capture" => {
-                if v != "auto" && v != "gpu" && v != "memory" { fail Trouble.new("--capture takes auto, gpu or memory, not '$v'") }
-                o.capture = move v
-            }
+            "--capture" => o.capture = one_of(a, v, ["auto", "gpu", "memory"])?,
             "--fps" => o.fps = whole(a, v, 1, 240)?.to_u32(),
             "--refresh" => o.refresh = whole(a, v, 1, 240)?.to_u32(),
             "--mbps" => o.mbps = whole(a, v, 1, 500)?,
@@ -83,6 +71,13 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
         }
     }
     move o
+}
+
+priv fn one_of(name: str, v: str, allowed: Vec<str>) -> str fails { Trouble } {
+    for choice in allowed {
+        if v == choice { return v.clone() }
+    }
+    fail Trouble.new("$name takes ${std.text.join(allowed, ", ")}, not '$v'")
 }
 
 priv fn whole(name: str, v: str, lo: u64, hi: u64) -> u64 fails { Trouble } {
@@ -114,62 +109,84 @@ priv fn dial(ip: str, port: u16) -> Pipe needs { Posix } fails { Trouble } {
     }
 }
 
-/// Connects the way the options ask: a given address, else the cable, else the network.
-pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
-    if !o.host.is_empty() {
-        let at = host_port(o.host, WIFI_PORT)
-        if !quiet { say("connecting to ${at.0} over the network") }
-        // OpenDisplay's port, and nothing else, is spoken to without encryption.
-        return if at.1 == APP_PORT { dial(at.0, at.1)? } else { dial_secure(o.keys, at.0, at.1, "", 4000)? }
-    }
-    let cable = ""
-    if o.via != "wifi" {
-        let got = try {
-            let want = o.ipad.clone()
-            let ipad_try = try usb_devices(o.usbmuxd)
-            let androids = adb_serials()
-            if !want.is_empty() {
-                let matched_ipad: Option<UsbDevice> = .None
-                if ipad_try is .Ok(devices) {
-                    for d in devices {
-                        if d.udid == want { matched_ipad = .Some(d.clone()); break }
-                    }
-                }
-                if matched_ipad is .Some(d) {
-                    if !quiet { say("connecting to the iPad over the cable") }
-                    usb_connect(o.usbmuxd, d)?
-                } else {
-                    let matched_android = ""
-                    for s in androids {
-                        if s == want { matched_android = s.clone(); break }
-                    }
-                    if !matched_android.is_empty() {
-                        if !quiet { say("connecting to the Android over the cable") }
-                        adb_connect_serial(matched_android)?
-                    } else {
-                        fail Trouble.new("no device '$want' on the cable")
-                    }
-                }
-            } else {
-                match move ipad_try {
-                    .Ok(devices) if devices.len() > 0 => {
-                        if !quiet { say("connecting to the iPad over the cable") }
-                        usb_connect(o.usbmuxd, devices[0])?
-                    }
-                    .Ok(_) => {
-                        // No iPad on the cable: an Android on a cable is the other way there.
-                        if !quiet { say("connecting to the Android over the cable") }
-                        adb_connect()?
-                    }
-                    .Err(e) => {
-                        // On Ubuntu usbmuxd stops when no iPad is plugged in; still try Android over adb.
-                        if androids.len() == 0 { fail Trouble.new(e.what.clone()) }
-                        if !quiet { say("connecting to the Android over the cable") }
-                        adb_connect_serial(androids[0])?
-                    }
-                }
+priv fn connect_host(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
+    let at = host_port(o.host, WIFI_PORT)
+    if !quiet { say("connecting to ${at.0} over the network") }
+    // OpenDisplay's port, and nothing else, is spoken to without encryption.
+    if at.1 == APP_PORT { dial(at.0, at.1)? } else { dial_secure(o.keys, at.0, at.1, "", 4000)? }
+}
+
+priv fn connect_named_cable(o: Options, quiet: bool, ipad_try: Result<Vec<UsbDevice>, Trouble>, androids: Vec<str>) -> Pipe needs { Posix, std.sys.Stdio } fails { Trouble } {
+    let want = o.ipad.clone()
+    if ipad_try is .Ok(devices) {
+        for d in devices {
+            if d.udid == want {
+                if !quiet { say("connecting to the iPad over the cable") }
+                return usb_connect(o.usbmuxd, d)?
             }
         }
+    }
+    for s in androids {
+        if s == want {
+            if !quiet { say("connecting to the Android over the cable") }
+            return adb_connect_serial(s)?
+        }
+    }
+    fail Trouble.new("no device '$want' on the cable")
+}
+
+priv fn connect_any_cable(o: Options, quiet: bool, ipad_try: Result<Vec<UsbDevice>, Trouble>, androids: Vec<str>) -> Pipe needs { Posix, std.sys.Stdio } fails { Trouble } {
+    match ipad_try {
+        .Ok(devices) if devices.len() > 0 => {
+            if !quiet { say("connecting to the iPad over the cable") }
+            usb_connect(o.usbmuxd, devices[0])?
+        }
+        .Ok(_) => {
+            // No iPad on the cable: an Android on a cable is the other way there.
+            if !quiet { say("connecting to the Android over the cable") }
+            adb_connect()?
+        }
+        .Err(e) => {
+            // On Ubuntu usbmuxd stops when no iPad is plugged in; still try Android over adb.
+            if androids.len() == 0 { fail Trouble.new(e.what.clone()) }
+            if !quiet { say("connecting to the Android over the cable") }
+            adb_connect_serial(androids[0])?
+        }
+    }
+}
+
+priv fn connect_cable(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio } fails { Trouble } {
+    let ipad_try = try usb_devices(o.usbmuxd)
+    let androids = adb_serials()
+    if !o.ipad.is_empty() {
+        connect_named_cable(o, quiet, ipad_try, androids)?
+    } else {
+        connect_any_cable(o, quiet, ipad_try, androids)?
+    }
+}
+
+priv fn with_cable_note(cable: str, message: str) -> str {
+    if cable.is_empty() { message.clone() } else { "$cable; and $message" }
+}
+
+priv fn connect_wifi(o: Options, quiet: bool, cable: str) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
+    let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(with_cable_note(cable, e.what)) } }
+    let known = known_pads(o.keys)
+    let .Some(pad) = choose_pad(pads, o, known) else {
+        let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
+        fail Trouble.new("${with_cable_note(cable, what)}: open Blood Display on it, with Wi-Fi on in the app and on the same network, or give the address with --host")
+    }
+    if pad.ours && !known_id(known, pad.id) { fail Trouble.new(NOT_PAIRED) }
+    if !quiet { say("connecting to ${pad.name} (${pad.ip}) over the network${if pads.len() > 1 { "; choose another of the ${pads.len()} with --ipad" } else { "" }}") }
+    if pad.ours { dial_secure(o.keys, pad.ip, pad.port, pad.id, 4000)? } else { dial(pad.ip, pad.port)? }
+}
+
+/// Connects the way the options ask: a given address, else the cable, else the network.
+pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
+    if !o.host.is_empty() { return connect_host(o, quiet)? }
+    let cable = ""
+    if o.via != "wifi" {
+        let got = try connect_cable(o, quiet)
         match move got {
             .Ok(p) => { return move p }
             .Err(e) => {
@@ -178,14 +195,7 @@ pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, st
             }
         }
     }
-    let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(if cable.is_empty() { e.what } else { "$cable; and ${e.what}" }) } }
-    let .Some(pad) = choose_pad(pads, o, known_pads(o.keys)) else {
-        let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
-        fail Trouble.new("${if cable.is_empty() { "" } else { "$cable; and " }}$what: open Blood Display on it, with Wi-Fi on in the app and on the same network, or give the address with --host")
-    }
-    if pad.ours && !known_id(known_pads(o.keys), pad.id) { fail Trouble.new(NOT_PAIRED) }
-    if !quiet { say("connecting to ${pad.name} (${pad.ip}) over the network${if pads.len() > 1 { "; choose another of the ${pads.len()} with --ipad" } else { "" }}") }
-    if pad.ours { dial_secure(o.keys, pad.ip, pad.port, pad.id, 4000)? } else { dial(pad.ip, pad.port)? }
+    connect_wifi(o, quiet, cable)?
 }
 
 /// The iPad to use: one asked for, else a paired one, else OpenDisplay's, else one still to be paired.
@@ -268,30 +278,37 @@ priv fn mark(ok: bool, what: str, detail: str) needs { std.sys.Stdio } {
     say("${if ok { "ok  " } else { "FAIL" }} $what: $detail")
 }
 
-/// Checks each part on its own and says what is missing.
-priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } {
-    let good = true
+priv fn fetch_hello(move p: Pipe) -> Hello needs { Posix } fails { Trouble } {
+    let h = await_hello(mut p) catch { e => { p.close(); fail e } }
+    p.close()
+    move h
+}
+
+priv fn check_gnome() -> bool needs { Posix, std.sys.Stdio, std.sys.Env } {
     let bus = try Bus.open(bus_address())
     match move bus {
         .Err(e) => {
-            good = false
             mark(false, "session bus", e.what)
+            false
         }
         .Ok(b) => {
             let live = move b
             let sc = mutter_version(mut live, SC, SC_PATH) ?? 0
             let rd = mutter_version(mut live, RD, RD_PATH) ?? 0
-            if sc < 4 || rd < 1 { good = false }
-            mark(sc >= 4 && rd >= 1, "GNOME", "ScreenCast v$sc, RemoteDesktop v$rd (needs ScreenCast v4, GNOME 47 or newer)")
+            let ok = sc >= 4 && rd >= 1
+            mark(ok, "GNOME", "ScreenCast v$sc, RemoteDesktop v$rd (needs ScreenCast v4, GNOME 47 or newer)")
             live.pipe.close()
+            ok
         }
     }
+}
+
+priv fn check_encoders() -> bool needs { Av, AvField, AvTest, std.sys.Stdio } {
     let v = Av.avcodec_version()
     say("     FFmpeg: libavcodec ${v >> 16}.${(v >> 8) & 255}.${v & 255}")
     let any = false
     for name in ["h264_nvenc", "hevc_nvenc", "libx264"] {
-        let r = try test_encoder(name)
-        match move r {
+        match move (try test_encoder(name)) {
             .Ok(text) => {
                 any = true
                 mark(true, name, text)
@@ -299,65 +316,79 @@ priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, s
             .Err(e) => mark(false, name, e.what),
         }
     }
-    if !any { good = false }
-    let reached = false
+    any
+}
+
+priv fn check_cable(o: Options) -> bool needs { Posix, std.sys.Stdio } {
     let cable = try {
         let list = usb_devices(o.usbmuxd)?
         if list.len() == 0 { fail Trouble.new("usbmuxd runs, but no iPad is on a cable") }
-        hello_over_usb(o.usbmuxd, list[0])?
+        fetch_hello(usb_connect(o.usbmuxd, list[0])?)?
     }
-    match move cable {
+    if move cable is .Ok(h) {
+        mark(true, "cable", about(h))
+        return true
+    }
+    let android = try { fetch_hello(adb_connect()?)? }
+    match move android {
         .Ok(h) => {
-            reached = true
-            mark(true, "cable", about(h))
+            mark(true, "cable (Android)", about(h))
+            true
         }
-        .Err(_) => {
-            let android = try {
-                let p = adb_connect()?
-                let h = await_hello(mut p) catch { e => { p.close(); fail e } }
-                p.close()
-                move h
-            }
-            match move android {
-                .Ok(h) => {
-                    reached = true
-                    mark(true, "cable (Android)", about(h))
-                }
-                .Err(e) => say("--   cable: ${e.what}"),
-            }
+        .Err(e) => {
+            say("--   cable: ${e.what}")
+            false
         }
     }
+}
+
+priv fn check_network(o: Options) -> bool needs { Posix, std.sys.Stdio, std.sys.Fs } {
     say("     wifi: ${wifi_note(SYSTEM_BUS) ?? "this computer uses none, or NetworkManager does not say"}")
     let found = try find_pads("", 2500)
-    match move found {
-        .Err(e) => say("--   network: ${e.what}"),
-        .Ok(pads) => {
-            if pads.len() == 0 { say("--   network: no iPad answered (is Wi-Fi on in the app Blood Display?)") }
-            for pad in pads {
-                if pad.ours && !known_id(known_pads(o.keys), pad.id) {
-                    say("--   network: ${pad.name} at ${pad.ip} is not paired yet: blood-display pair")
-                    continue
-                }
-                let r = try {
-                    let p = if pad.ours { dial_secure(o.keys, pad.ip, pad.port, pad.id, 4000)? } else { dial(pad.ip, pad.port)? }
-                    let h = await_hello(mut p) catch { e => { p.close(); fail e } }
-                    p.close()
-                    move h
-                }
-                match move r {
-                    .Ok(h) => {
-                        reached = true
-                        mark(true, "network", "${pad.name} at ${pad.ip}, ${about(h)}")
-                    }
-                    .Err(e) => mark(false, "network", "${pad.name}: ${e.what}"),
-                }
+    let pads = match move found {
+        .Err(e) => {
+            say("--   network: ${e.what}")
+            return false
+        }
+        .Ok(p) => move p,
+    }
+    if pads.len() == 0 {
+        say("--   network: no iPad answered (is Wi-Fi on in the app Blood Display?)")
+        return false
+    }
+    let known = known_pads(o.keys)
+    let reached = false
+    for pad in pads {
+        if pad.ours && !known_id(known, pad.id) {
+            say("--   network: ${pad.name} at ${pad.ip} is not paired yet: blood-display pair")
+            continue
+        }
+        let r = try {
+            let p = if pad.ours { dial_secure(o.keys, pad.ip, pad.port, pad.id, 4000)? } else { dial(pad.ip, pad.port)? }
+            fetch_hello(move p)?
+        }
+        match move r {
+            .Ok(h) => {
+                reached = true
+                mark(true, "network", "${pad.name} at ${pad.ip}, ${about(h)}")
             }
+            .Err(e) => mark(false, "network", "${pad.name}: ${e.what}"),
         }
     }
+    reached
+}
+
+/// Checks each part on its own and says what is missing.
+priv fn doctor(o: Options) -> u8 needs { Posix, Stop, Pw, Av, AvField, AvTest, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let gnome_ok = check_gnome()
+    let encoder_ok = check_encoders()
+    let cable_ok = check_cable(o)
+    let net_ok = check_network(o)
+    let reached = cable_ok || net_ok
     if !reached {
-        good = false
         mark(false, "iPad", "open Blood Display on it, then use the cable, or pair it for Wi-Fi with 'blood-display pair'")
     }
+    let good = gnome_ok && encoder_ok && reached
     say(if good { "ready: start it with 'blood-display run'" } else { "not ready: see the FAIL lines above" })
     if good { 0 } else { 1 }
 }
@@ -395,13 +426,6 @@ priv fn list_pads(o: Options) -> u8 needs { Posix, std.sys.Stdio, std.sys.Fs, st
     }
     if n == 0 { say("no iPad found: open Blood Display on it, then use the cable, or the same Wi-Fi with Wi-Fi on in the app") }
     if n == 0 { 1 } else { 0 }
-}
-
-priv fn hello_over_usb(socket: str, d: UsbDevice) -> Hello needs { Posix } fails { Trouble } {
-    let p = usb_connect(socket, d)?
-    let h = await_hello(mut p) catch { e => { p.close(); fail e } }
-    p.close()
-    move h
 }
 
 /// Encodes 30 gray pictures of iPad size and reports the time each took.

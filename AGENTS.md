@@ -115,7 +115,7 @@ Aturannya:
 | Berkas | Yang diganti |
 |---|---|
 | `linux/package.blood` dan `linux/gui/package.blood` | `version` |
-| `linux/main.blood` | nomor di baris pertama teks bantuan (`USAGE`) |
+| `linux/src/main.blood` | nomor di baris pertama teks bantuan (`USAGE`) |
 | `linux/packaging/blood-display.1` | nomor di baris `.TH` |
 | `ios/IpadDisplay.xcodeproj/project.pbxproj` | kedua `MARKETING_VERSION` milik app, hanya kalau app iPad berubah. Yang bernilai 1.0 milik uji, biarkan |
 

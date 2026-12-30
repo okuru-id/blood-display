@@ -232,13 +232,25 @@ pub fn pad_words(p: Pad, _cable: bool) -> Vec<str> {
 
 pub fn save_choice(ch: Choice) -> str { "side=${ch.side}\nquality=${ch.quality}\nroom=${ch.room}\nfingers=${ch.fingers}\nedge=${ch.edge}\nhold=${ch.hold}\npace=${ch.pace}\n" }
 
+priv fn choice_max(key: str) -> Option<u64> {
+    match key {
+        "edge" => .Some(3),
+        "hold" | "fingers" => .Some(1),
+        "pace" => .Some(8),
+        "side" | "quality" | "room" => .Some(2),
+        _ => .None,
+    }
+}
+
 pub fn load_choice(text: str) -> Choice {
     let ch = Choice {}
     for line in text.split("\n") {
         let cut = line.find("=") catch { NotFound { .. } => { continue } }
+        let key = line[..cut]
+        let .Some(max) = choice_max(key) else { continue }
         let n = std.num.parse_u64(line[cut + 1..].trim()) ?? 99
-        if n > (if line.starts_with("edge") { 3 } else if line.starts_with("hold") || line.starts_with("fingers") { 1 } else if line.starts_with("pace") { 8 } else { 2 }) { continue }
-        match line[..cut] {
+        if n > max { continue }
+        match key {
             "side" => ch.side = n.to_u32(),
             "quality" => ch.quality = n.to_u32(),
             "room" => ch.room = n.to_u32(),
@@ -507,6 +519,30 @@ priv fn pad_display_name(l: Lang, p: Pad) -> str {
     if p.name.is_empty() { kind_word(l, p) } else { p.name.clone() }
 }
 
+priv fn pad_icon(p: Pad) -> str {
+    if p.way == "usb" { "drive-harddisk-usb-symbolic" } else { "network-wireless-symbolic" }
+}
+
+priv fn idle_pad_subtitle(l: Lang, p: Pad) -> str {
+    if p.way == "usb" {
+        l.t("USB cable", "Kabel USB")
+    } else if p.way == "new" {
+        l.t("Wi-Fi, not paired yet", "Wi-Fi, belum dipasangkan")
+    } else if p.app.is_empty() {
+        "Wi-Fi"
+    } else {
+        l.t("Wi-Fi, through ${p.app}", "Wi-Fi, lewat ${p.app}")
+    }
+}
+
+priv fn App.sessions_summary(a: App) -> str {
+    let l = a.lang
+    let live = a.live_count()
+    if live == 1 { return l.t("1 device connected", "1 perangkat tersambung") }
+    if live > 1 { return l.t("$live devices connected", "$live perangkat tersambung") }
+    l.t("Connecting ${a.sessions.len()} devices…", "Menyambungkan ${a.sessions.len()} perangkat…")
+}
+
 priv fn session_subtitle(l: Lang, s: Session) -> str {
     if s.stopping { return l.t("Disconnecting…", "Memutuskan…") }
     if s.phase == .Trying {
@@ -570,6 +606,44 @@ pub fn App.clear_pair_offered(mut a: App, id: str) {
     a.pair.offered = ""
 }
 
+priv fn App.add_pad_row(mut a: App, p: Pad, subtitle: str, label: str, idx: u32, child_id: u32, active: bool, suggested: bool) -> u64 needs { Gtk, Gui } {
+    let r = Gtk.row()
+    Gtk.row_markup(r, 0)
+    Gtk.row_title(r, c(pad_display_name(a.lang, p)))
+    Gtk.row_subtitle(r, c(subtitle))
+    Gtk.row_prefix(r, Gtk.image(c(pad_icon(p))))
+    let b = Gtk.button(c(label))
+    Gtk.valign(b, CENTER)
+    if !active { Gtk.sensitive(b, 0) }
+    if suggested { Gtk.css(b, c("suggested-action")) }
+    Gui.on(b, c("clicked"), ID_PAD + idx)
+    Gtk.row_suffix(r, b)
+    Gtk.group_add(a.ui.pads, r)
+    a.ui.rows.push(r)
+    a.row_pads.push(p.clone())
+    a.row_children.push(child_id)
+    r
+}
+
+priv fn App.add_session_row(mut a: App, si: u64, idx: u32) needs { Gtk, Gui } {
+    let s = a.sessions[si]
+    let label = if s.phase == .Trying { a.lang.t("Cancel", "Batal") } else { a.lang.t("Disconnect", "Putuskan") }
+    let r = a.add_pad_row(s.pad, session_subtitle(a.lang, s), label, idx, s.child_id, !s.stopping, false)
+    a.sessions[si].row = r
+}
+
+priv fn App.add_empty_pads_row(mut a: App) needs { Gtk } {
+    let l = a.lang
+    let r = Gtk.row()
+    Gtk.row_title(r, c(if a.listed { l.t("No iPad or Android yet", "Belum ada iPad atau Android") } else { l.t("Looking for iPads and Androids…", "Mencari iPad dan Android…") }))
+    Gtk.row_subtitle(r, c(l.t("Open Blood Display on the device, then plug in the cable or turn on Wi‑Fi in the app.", "Buka app Blood Display di perangkat, lalu colok kabel atau nyalakan Wi‑Fi di app-nya.")))
+    let s = Gtk.spinner()
+    Gtk.request(s, 18, 18)
+    Gtk.row_prefix(r, s)
+    Gtk.group_add(a.ui.pads, r)
+    a.ui.rows.push(r)
+}
+
 /// Fills the list of devices anew, keeping active sessions visible so each can be managed independently.
 priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     let l = a.lang
@@ -581,78 +655,25 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
 
     let first_action = true
     let idx: u32 = 0
-
-    // Show every discovered device first, reflecting live state if it is already connected.
-    for p in a.list {
-        let r = Gtk.row()
-        Gtk.row_markup(r, 0)
-        Gtk.row_title(r, c(pad_display_name(l, p)))
-        let cable = p.way == "usb"
-        let icon = Gtk.image(c(if cable { "drive-harddisk-usb-symbolic" } else { "network-wireless-symbolic" }))
-        Gtk.row_prefix(r, icon)
+    for p in a.list.clone() {
         if a.session_for(p) is .Some(si) {
-            a.sessions[si].row = r
-            let s = a.sessions[si]
-            Gtk.row_subtitle(r, c(session_subtitle(l, s)))
-            let b = Gtk.button(c(if s.phase == .Trying { l.t("Cancel", "Batal") } else { l.t("Disconnect", "Putuskan") }))
-            Gtk.valign(b, CENTER)
-            Gtk.sensitive(b, if s.stopping { 0 } else { 1 })
-            Gui.on(b, c("clicked"), ID_PAD + idx)
-            Gtk.row_suffix(r, b)
-            a.row_children.push(s.child_id)
+            a.add_session_row(si, idx)
         } else {
-            let new = p.way == "new"
-            Gtk.row_subtitle(r, c(if cable { l.t("USB cable", "Kabel USB") } else if new { l.t("Wi-Fi, not paired yet", "Wi-Fi, belum dipasangkan") } else if p.app.is_empty() { "Wi-Fi" } else { l.t("Wi-Fi, through ${p.app}", "Wi-Fi, lewat ${p.app}") }))
-            let b = Gtk.button(c(if new { l.t("Pair", "Pasangkan") } else { l.t("Connect", "Sambungkan") }))
-            Gtk.valign(b, CENTER)
-            if first_action {
-                Gtk.css(b, c("suggested-action"))
-                first_action = false
-            }
-            Gui.on(b, c("clicked"), ID_PAD + idx)
-            Gtk.row_suffix(r, b)
-            a.row_children.push(0)
+            let label = if p.way == "new" { l.t("Pair", "Pasangkan") } else { l.t("Connect", "Sambungkan") }
+            let _ = a.add_pad_row(p, idle_pad_subtitle(l, p), label, idx, 0, true, first_action)
+            first_action = false
         }
-        Gtk.group_add(a.ui.pads, r)
-        a.ui.rows.push(r)
-        a.row_pads.push(p.clone())
         idx += 1
     }
 
     // Keep connected devices visible even if they momentarily stop answering mDNS.
     for si in 0..a.sessions.len() {
         if a.sessions[si].row != 0 { continue }
-        let s = a.sessions[si]
-        let r = Gtk.row()
-        Gtk.row_markup(r, 0)
-        Gtk.row_title(r, c(pad_display_name(l, s.pad)))
-        Gtk.row_subtitle(r, c(session_subtitle(l, s)))
-        let cable = s.pad.way == "usb"
-        let icon = Gtk.image(c(if cable { "drive-harddisk-usb-symbolic" } else { "network-wireless-symbolic" }))
-        Gtk.row_prefix(r, icon)
-        let b = Gtk.button(c(if s.phase == .Trying { l.t("Cancel", "Batal") } else { l.t("Disconnect", "Putuskan") }))
-        Gtk.valign(b, CENTER)
-        Gtk.sensitive(b, if s.stopping { 0 } else { 1 })
-        Gui.on(b, c("clicked"), ID_PAD + idx)
-        Gtk.row_suffix(r, b)
-        Gtk.group_add(a.ui.pads, r)
-        a.ui.rows.push(r)
-        a.row_pads.push(s.pad.clone())
-        a.row_children.push(s.child_id)
-        a.sessions[si].row = r
+        a.add_session_row(si, idx)
         idx += 1
     }
 
-    if a.ui.rows.len() == 0 {
-        let r = Gtk.row()
-        Gtk.row_title(r, c(if a.listed { l.t("No iPad or Android yet", "Belum ada iPad atau Android") } else { l.t("Looking for iPads and Androids…", "Mencari iPad dan Android…") }))
-        Gtk.row_subtitle(r, c(l.t("Open Blood Display on the device, then plug in the cable or turn on Wi‑Fi in the app.", "Buka app Blood Display di perangkat, lalu colok kabel atau nyalakan Wi‑Fi di app-nya.")))
-        let s = Gtk.spinner()
-        Gtk.request(s, 18, 18)
-        Gtk.row_prefix(r, s)
-        Gtk.group_add(a.ui.pads, r)
-        a.ui.rows.push(r)
-    }
+    if a.ui.rows.len() == 0 { a.add_empty_pads_row() }
 }
 
 /// The words at the top. While pairing they are kept for later.
@@ -705,14 +726,7 @@ pub fn App.refresh_ui(mut a: App) needs { Gtk, Gui } {
     } else {
         let names: Vec<str> = []
         for s in a.sessions { names.push(pad_display_name(l, s.pad)) }
-        let title = if live == 1 {
-            l.t("1 device connected", "1 perangkat tersambung")
-        } else if live > 1 {
-            l.t("$live devices connected", "$live perangkat tersambung")
-        } else {
-            l.t("Connecting $count devices…", "Menyambungkan $count perangkat…")
-        }
-        a.head(title, std.text.join(names, ", "))
+        a.head(a.sessions_summary(), std.text.join(names, ", "))
     }
     a.show_pads()
     a.show_known()
@@ -839,16 +853,21 @@ priv fn App.hear(mut a: App, child_id: u32, line: str) needs { Gtk, Gui, std.sys
     }
 }
 
-/// One running command has ended.
-priv fn App.ended(mut a: App, child_id: u32) needs { Gtk, Gui } {
-    let l = a.lang
-    let .Some(idx) = a.session_by_child(child_id) else { return }
+priv fn App.remove_session(mut a: App, idx: u64) -> Session {
     let ended = a.sessions[idx].clone()
     let kept: Vec<Session> = []
     for i in 0..a.sessions.len() {
         if i != idx { kept.push(a.sessions[i].clone()) }
     }
     a.sessions = move kept
+    ended
+}
+
+/// One running command has ended.
+priv fn App.ended(mut a: App, child_id: u32) needs { Gtk, Gui } {
+    let l = a.lang
+    let .Some(idx) = a.session_by_child(child_id) else { return }
+    let ended = a.remove_session(idx)
     if ended.again {
         a.connect(ended.pad)
         return
@@ -938,12 +957,7 @@ priv fn App.status(a: App) -> str {
         if s.phase == .Live { return l.t("Connected to $pad", "Tersambung ke $pad") }
         return l.t("Connecting to $pad…", "Menyambungkan ke $pad…")
     }
-    if a.sessions.len() > 1 {
-        let live = a.live_count()
-        if live == 1 { return l.t("1 device connected", "1 perangkat tersambung") }
-        if live > 1 { return l.t("$live devices connected", "$live perangkat tersambung") }
-        return l.t("Connecting ${a.sessions.len()} devices…", "Menyambungkan ${a.sessions.len()} perangkat…")
-    }
+    if a.sessions.len() > 1 { return a.sessions_summary() }
     match a.control.state {
         .Off => l.t("Not connected", "Belum tersambung"),
         .Ready => if a.control.failed.is_empty() { l.t("Pointer ready to cross to $other", "Kursor siap menyeberang ke $other") } else { l.t("Pointer can't cross yet", "Kursor belum bisa menyeberang") },
@@ -1053,6 +1067,127 @@ priv fn rehearse(mut a: App, folder: str) needs { Gtk, Gui, std.sys.Fs } {
     }
 }
 
+priv fn App.show_page(a: App, control: bool) needs { Gtk } {
+    Gtk.visible(a.ui.screen, if control { 0 } else { 1 })
+    Gtk.visible(a.ui.control.page, if control { 1 } else { 0 })
+}
+
+priv fn App.restart_sessions(mut a: App) needs { Gui } {
+    for i in 0..a.sessions.len() {
+        a.sessions[i].stopping = true
+        a.sessions[i].again = true
+        Gui.stop(a.sessions[i].run)
+    }
+}
+
+priv fn App.on_line(mut a: App, id: u32, line: str) needs { Gtk, Gui, std.sys.Fs } {
+    if id >= CHILD_RUN_BASE { a.hear(id, line) }
+    if id == CHILD_CONTROL { a.hear_control(line) }
+    if id == CHILD_PAIR { a.hear_pairing(line) }
+    if id != CHILD_LIST { return }
+    if read_pads(line, "paired") is .Some(paired) && paired != a.known {
+        a.known = paired.clone()
+        a.show_known()
+    }
+    if a.pair.run == 0 && read_pads(line) is .Some(found) && (found != a.list || !a.listed) {
+        a.listed = true
+        a.list = found.clone()
+        a.show_pads()
+    }
+}
+
+/// Handles a child exit; returns true when the program should quit.
+priv fn App.on_exit(mut a: App, id: u32) -> bool needs { Gtk, Gui, std.sys.Fs } {
+    let l = a.lang
+    if id == CHILD_PAIR {
+        a.pairing_ended()
+    } else if id == CHILD_UNPAIR {
+        a.failed = ""
+        if a.sessions.len() == 0 && a.pair.run == 0 {
+            a.head(l.t("Not connected", "Belum tersambung"), l.t("Turn an iPad or Android into this laptop's second screen.", "Ubah iPad atau Android jadi layar kedua laptopmu."))
+        }
+    } else if id == CHILD_FORGET {
+        a.load_paired()
+        a.show_control(.Off)
+    } else if id >= CHILD_RUN_BASE || id == CHILD_CONTROL {
+        if id >= CHILD_RUN_BASE {
+            a.ended(id)
+        } else {
+            a.load_paired()
+            a.control_ended()
+        }
+        // Nothing left to look after when the window is closed.
+        return !a.shown && !a.stays && a.sessions.len() == 0 && a.control.run == 0
+    } else {
+        a.scan = 0
+        a.listed = false
+        if a.shown && a.pair.run == 0 { a.look_around() }
+    }
+    false
+}
+
+/// Handles a button or menu signal; returns true when the program should quit.
+priv fn App.on_signal(mut a: App, id: u32) -> bool needs { Gtk, Gui, std.sys.Fs } {
+    match id {
+        ID_MAIN => if a.pair.run != 0 { a.stop_pairing() } else { a.stop() },
+        ID_TYPED => a.typing(),
+        ID_CODE => a.send_code(),
+        ID_OFFER => a.start_pairing(Pad { way: "new", id: a.pair.offered.clone(), name: "iPad", ip: "" }),
+        ID_STOP => {
+            a.stop()
+            a.stop_control()
+        }
+        ID_PAGE => a.show_page(Gtk.page_get(a.ui.switch) == 1),
+        ID_QUIT => { return true }
+        ID_SHOW => a.show_window(),
+        ID_LAST => if a.sessions.len() == 0 {
+            if a.last is .Some(p) { a.connect(p.clone()) } else { a.open(false) }
+        },
+        ID_CONTROL => a.press_control(),
+        ID_FLIP => if a.control.state != .Off {
+            a.stop_control()
+        } else {
+            if a.control.pad.is_empty() { a.open(true) }
+            a.start_control()
+        },
+        ID_NO => a.refuse_control(),
+        ID_FORGET => if a.control.run == 0 { let _ = Gui.spawn(CHILD_FORGET, c("${a.control.bin}\nforget")) },
+        ID_AGAIN => {
+            if a.control.run != 0 {
+                a.control.again = true
+                Gui.stop(a.control.run)
+            }
+            if a.sessions.len() > 0 { a.restart_sessions() }
+        }
+        ID_CHOICE | ID_PACE => a.chosen(),
+        _ => {
+            if id >= ID_UNPAIR && (id - ID_UNPAIR).to_u64() < a.known.len() && a.pair.run == 0 {
+                let k = a.known[(id - ID_UNPAIR).to_u64()].clone()
+                if a.session_for_id(k.id) is .None {
+                    let _ = Gui.spawn(CHILD_UNPAIR, c("${a.bin}\nforget\n${k.id}"))
+                }
+            } else if id >= ID_PAD && id < ID_UNPAIR && (id - ID_PAD).to_u64() < a.row_pads.len() && a.pair.run == 0 {
+                let ri = (id - ID_PAD).to_u64()
+                let child_id = a.row_children[ri]
+                if child_id != 0 {
+                    a.stop_one(child_id)
+                } else {
+                    let p = a.row_pads[ri].clone()
+                    if p.way == "new" { a.start_pairing(p) } else { a.connect(p) }
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn App.shutdown(a: App) needs { Gui } {
+    if a.scan != 0 { Gui.stop(a.scan) }
+    for s in a.sessions { Gui.stop(s.run) }
+    if a.control.run != 0 { Gui.stop(a.control.run) }
+    if a.pair.run != 0 { Gui.stop(a.pair.run) }
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
     provide { Gui, Gtk } {
         let started = Gui.start(c(APP_ID))
@@ -1098,109 +1233,13 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
             match ev.kind {
                 EV_SHOW => a.show_window(),
                 EV_CLOSE => if a.closed() { break },
-                EV_LINE => {
-                    let line = std.text.from_utf8_lossy(text.view_of()[0..n])
-                    if ev.id >= CHILD_RUN_BASE { a.hear(ev.id, line) }
-                    if ev.id == CHILD_CONTROL { a.hear_control(line) }
-                    if ev.id == CHILD_PAIR { a.hear_pairing(line) }
-                    if ev.id == CHILD_LIST && read_pads(line, "paired") is .Some(paired) {
-                        if paired != a.known {
-                            a.known = paired.clone()
-                            a.show_known()
-                        }
-                    }
-                    if ev.id == CHILD_LIST && a.pair.run == 0 && read_pads(line) is .Some(found) {
-                        if found != a.list || !a.listed {
-                            a.listed = true
-                            a.list = found.clone()
-                            a.show_pads()
-                        }
-                    }
-                }
-                EV_EXIT => {
-                    if ev.id == CHILD_PAIR { a.pairing_ended() } else if ev.id == CHILD_UNPAIR {
-                        a.failed = ""
-                        if a.sessions.len() == 0 && a.pair.run == 0 { a.head(lang.t("Not connected", "Belum tersambung"), lang.t("Turn an iPad or Android into this laptop's second screen.", "Ubah iPad atau Android jadi layar kedua laptopmu.")) }
-                    } else if ev.id == CHILD_FORGET {
-                        a.load_paired()
-                        a.show_control(.Off)
-                    } else if ev.id >= CHILD_RUN_BASE || ev.id == CHILD_CONTROL {
-                        if ev.id >= CHILD_RUN_BASE { a.ended(ev.id) } else {
-                            a.load_paired()
-                            a.control_ended()
-                        }
-                        // Nothing left to look after when the window is closed.
-                        if !a.shown && !a.stays && a.sessions.len() == 0 && a.control.run == 0 { break }
-                    } else {
-                        a.scan = 0
-                        a.listed = false
-                        if a.shown && a.pair.run == 0 { a.look_around() }
-                    }
-                }
-                EV_SIGNAL => {
-                    if ev.id == ID_MAIN { if a.pair.run != 0 { a.stop_pairing() } else { a.stop() } }
-                    if ev.id == ID_TYPED { a.typing() }
-                    if ev.id == ID_CODE { a.send_code() }
-                    if ev.id == ID_OFFER { a.start_pairing(Pad { way: "new", id: a.pair.offered.clone(), name: "iPad", ip: "" }) }
-                    if ev.id >= ID_UNPAIR && (ev.id - ID_UNPAIR).to_u64() < a.known.len() && a.pair.run == 0 {
-                        let k = a.known[(ev.id - ID_UNPAIR).to_u64()].clone()
-                        if a.session_for_id(k.id) is .None {
-                            let _ = Gui.spawn(CHILD_UNPAIR, c("${a.bin}\nforget\n${k.id}"))
-                        }
-                    }
-                    if ev.id == ID_STOP {
-                        a.stop()
-                        a.stop_control()
-                    }
-                    if ev.id == ID_PAGE {
-                        let second = Gtk.page_get(a.ui.switch) == 1
-                        Gtk.visible(a.ui.screen, if second { 0 } else { 1 })
-                        Gtk.visible(a.ui.control.page, if second { 1 } else { 0 })
-                    }
-                    if ev.id == ID_QUIT { break }
-                    if ev.id == ID_SHOW { a.show_window() }
-                    if ev.id == ID_LAST && a.sessions.len() == 0 {
-                        if a.last is .Some(p) { a.connect(p.clone()) } else { a.open(false) }
-                    }
-                    if ev.id == ID_CONTROL { a.press_control() }
-                    if ev.id == ID_FLIP {
-                        if a.control.state != .Off { a.stop_control() } else {
-                            if a.control.pad.is_empty() { a.open(true) }
-                            a.start_control()
-                        }
-                    }
-                    if ev.id == ID_NO { a.refuse_control() }
-                    if ev.id == ID_FORGET && a.control.run == 0 { let _ = Gui.spawn(CHILD_FORGET, c("${a.control.bin}\nforget")) }
-                    if ev.id == ID_AGAIN && a.control.run != 0 {
-                        a.control.again = true
-                        Gui.stop(a.control.run)
-                    }
-                    if ev.id == ID_CHOICE || ev.id == ID_PACE { a.chosen() }
-                    if ev.id == ID_AGAIN && a.sessions.len() > 0 {
-                        for i in 0..a.sessions.len() {
-                            a.sessions[i].stopping = true
-                            a.sessions[i].again = true
-                            Gui.stop(a.sessions[i].run)
-                        }
-                    }
-                    if ev.id >= ID_PAD && ev.id < ID_UNPAIR && (ev.id - ID_PAD).to_u64() < a.row_pads.len() && a.pair.run == 0 {
-                        let ri = (ev.id - ID_PAD).to_u64()
-                        let child_id = a.row_children[ri]
-                        if child_id != 0 {
-                            a.stop_one(child_id)
-                        } else {
-                            let p = a.row_pads[ri].clone()
-                            if p.way == "new" { a.start_pairing(p) } else { a.connect(p) }
-                        }
-                    }
-                }
+                EV_LINE => a.on_line(ev.id, std.text.from_utf8_lossy(text.view_of()[0..n])),
+                EV_EXIT => if a.on_exit(ev.id) { break },
+                EV_SIGNAL => if a.on_signal(ev.id) { break },
                 _ => {}
             }
         }
-        if a.scan != 0 { Gui.stop(a.scan) }
-        for s in a.sessions { Gui.stop(s.run) }
-        if a.control.run != 0 { Gui.stop(a.control.run) }
-        if a.pair.run != 0 { Gui.stop(a.pair.run) }
+        a.shutdown()
         0
     }
 }
