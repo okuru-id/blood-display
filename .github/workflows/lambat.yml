@@ -1,0 +1,38 @@
+name: lambat
+# Percobaan sementara, hanya di cabang ini: Wi-Fi yang lambat di iPad sungguhan.
+on:
+  push:
+    branches: [uji-wifi-lambat]
+permissions:
+  contents: read
+jobs:
+  coba:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - name: Gambar besar
+        run: |
+          command -v ffmpeg || brew install -q ffmpeg
+          ffmpeg -v error -f lavfi -i "testsrc2=s=2360x1640:r=60,noise=alls=14:allf=t" -t 4 -pix_fmt yuv420p -c:v libx264 -preset veryfast \
+            -tune zerolatency -x264-params "sliced-threads=0:keyint=600:scenecut=0" -b:v 22M -maxrate 22M -bufsize 1100k -f h264 uji/lambat/besar.h264
+          ls -l uji/lambat
+      - name: Build
+        run: |
+          xcodebuild build -quiet -project IpadDisplay.xcodeproj -scheme IpadDisplay \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath out ONLY_ACTIVE_ARCH=NO ARCHS=arm64
+      - name: Uji
+        run: |
+          set -euo pipefail
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          found = [d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPad Air 11")]
+          print(found[-1])')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b >/dev/null
+          python3 -u uji/lambat/uji.py "$udid" out/Build/Products/Release-iphonesimulator/IpadDisplay.app
+          xcrun simctl spawn "$udid" log show --last 5m --style compact --predicate 'subsystem == "com.kurob.blooddisplay"' | tail -40
