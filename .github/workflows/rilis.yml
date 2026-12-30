@@ -1,0 +1,207 @@
+name: rilis
+# Membuat rilis berisi paket .deb dan app iPad tanpa tanda tangan.
+# Jalankan dari tab Actions > rilis > Run workflow, atau: gh workflow run rilis.yml
+# Hasilnya draf yang hanya terlihat oleh pemilik repo, kecuali kotak "terbitkan" dicentang.
+# Nama rilis diambil dari versi di linux/package.blood dan versi app iPad.
+on:
+  workflow_dispatch:
+    inputs:
+      terbitkan:
+        description: Langsung terbitkan untuk umum (tanpa ini, hasilnya draf)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rilis
+  cancel-in-progress: false
+
+jobs:
+  deb:
+    name: Paket .deb
+    runs-on: ubuntu-24.04
+    # dpkg-shlibdeps mencatat versi pustaka mesin ini, jadi harus sama dengan sasaran paketnya.
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    env:
+      BLOOD_URL: https://github.com/anomalyco/blood/releases/download/v0.0.26/blood-0.0.26-linux-x86_64.tar.gz
+      BLOOD_SHA256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pasang alat
+        run: |
+          set -euo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ca-certificates curl clang lld dpkg-dev \
+            libpipewire-0.3-dev libavcodec-dev libavutil-dev libswscale-dev libssl-dev libadwaita-1-dev libei-dev
+          curl -fsSL --retry 3 -o /tmp/blood.tar.gz "$BLOOD_URL"
+          echo "$BLOOD_SHA256  /tmp/blood.tar.gz" | sha256sum -c -
+          mkdir /tmp/blood
+          tar xzf /tmp/blood.tar.gz -C /tmp/blood
+          echo /tmp/blood >> "$GITHUB_PATH"
+      - name: Cek versi
+        working-directory: linux
+        run: |
+          set -euo pipefail
+          paket=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+          catatan=$(dpkg-parsechangelog -l packaging/changelog -S Version)
+          [ "$paket" = "$catatan" ] || { echo "::error::package.blood berisi $paket, packaging/changelog berisi $catatan"; exit 1; }
+      - name: Uji
+        working-directory: linux
+        run: |
+          set -euo pipefail
+          for dir in . gui control; do (cd "$dir" && blood test); done
+      - name: Kemas
+        run: |
+          set -euo pipefail
+          mkdir dist
+          linux/packaging/build-deb.sh "$PWD/dist"
+          dpkg-deb --info dist/*.deb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: dist/*.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  pasang:
+    name: Pasang di Ubuntu 26.04 bersih
+    needs: deb
+    runs-on: ubuntu-24.04
+    container: ubuntu:26.04
+    timeout-minutes: 20
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: deb
+          path: dist
+      - name: Pasang dan jalankan
+        run: |
+          set -euo pipefail
+          apt-get update -q
+          apt-get install -y -q ./dist/*.deb >/tmp/apt.log 2>&1 || { tail -40 /tmp/apt.log; exit 1; }
+          dpkg -s ipad-display | grep -E '^(Status|Version):'
+          for program in ipad-display ipad-display-gui ipad-control; do
+            if ldd "/usr/bin/$program" | grep 'not found'; then exit 1; fi
+          done
+          ipad-control --help | head -1
+          # Tanpa GNOME dan iPad, doctor pasti gagal di bagian itu; yang dicek di sini FFmpeg-nya.
+          ipad-display doctor >/tmp/doctor.log 2>&1 || true
+          cat /tmp/doctor.log
+          grep -q '^ok *libx264' /tmp/doctor.log
+          apt-get remove -y -q ipad-display >/dev/null
+          test ! -e /usr/bin/ipad-display
+
+  rilis:
+    name: Rilis
+    needs: [deb, pasang]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TERBITKAN: ${{ inputs.terbitkan }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          name: deb
+          path: dist
+      - name: Ambil app iPad yang sudah lulus uji
+        # Memakai build yang sama dengan ios/scripts/pasang.sh, jadi tidak perlu antre mesin Mac lagi.
+        run: |
+          set -euo pipefail
+          read -r run commit < <(gh run list --workflow ipad.yml --branch main --status success --limit 1 \
+            --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+          if ! git diff --quiet "$commit" HEAD -- ios ':(exclude)*.md' ':(exclude)ios/scripts' ':(exclude)ios/blood-core'; then
+            echo "::error::Kode ios/ berubah sejak build iPad terakhir yang lulus ($run). Tunggu atau ulangi workflow ipad di main dulu."
+            exit 1
+          fi
+          gh run download "$run" --name ipad --dir ipad || {
+            echo "::error::Build iPad $run sudah dihapus GitHub (disimpan 30 hari). Jalankan workflow ipad di main dulu."
+            exit 1
+          }
+          (cd ipad && sha256sum -c SHA256SUMS.txt)
+          # Rilis ini publik: tanda tangan dan profil memuat nama tim dan ID perangkat.
+          if unzip -Z1 ipad/IpadDisplay.ipa | grep -E 'mobileprovision|_CodeSignature'; then
+            echo "::error::App iPad ini bertanda tangan, jadi tidak boleh masuk rilis."
+            exit 1
+          fi
+          unzip -p ipad/IpadDisplay.ipa Payload/IpadDisplay.app/Info.plist > ipad/Info.plist
+          python3 - ipad/Info.plist >> "$GITHUB_ENV" <<'PY'
+          import plistlib, sys
+          info = plistlib.load(open(sys.argv[1], "rb"))
+          print("IPAD=" + info["CFBundleShortVersionString"])
+          print("IPADOS=" + info["MinimumOSVersion"])
+          PY
+      - name: Susun rilis
+        run: |
+          set -euo pipefail
+          laptop=$(dpkg-deb -f dist/*.deb Version)
+          tag=laptop-$laptop-ipad-$IPAD
+          deb=ipad-display_${laptop}_amd64.deb
+          ipa=IpadDisplay_${IPAD}_unsigned.ipa
+          mv ipad/IpadDisplay.ipa "dist/$ipa"
+          (cd dist && sha256sum "$deb" "$ipa" | tee SHA256SUMS.txt)
+          repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+          sebelumnya=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          {
+            echo "iPad sebagai layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi. Masih eksperimen."
+            echo
+            echo "| Berkas | Untuk |"
+            echo "|---|---|"
+            echo "| \`$deb\` | laptop: Ubuntu 26.04 dengan GNOME (Wayland), amd64 |"
+            echo "| \`$ipa\` | iPad: iPadOS $IPADOS atau lebih baru, **belum ditandatangani** |"
+            echo "| \`SHA256SUMS.txt\` | untuk memeriksa unduhan: \`sha256sum -c SHA256SUMS.txt\` |"
+            echo
+            echo "### Memasang di laptop"
+            echo
+            echo '```sh'
+            echo "sudo apt install ./$deb"
+            echo '```'
+            echo
+            echo "### Memasang di iPad"
+            echo
+            echo "App ini tidak bisa langsung dipasang. Tanda tangani dulu dengan sertifikat dan profil Apple milikmu, seperti di [petunjuk memasang lewat kabel]($repo/blob/$GITHUB_SHA/ios/README.md#pasang-lewat-kabel-dari-ubuntu)."
+            echo
+            if [ -n "$sebelumnya" ]; then
+              echo "### Perubahan sejak $sebelumnya"
+              echo
+              git log --no-merges --format='- %s' "$sebelumnya..HEAD" -- linux ios
+              echo
+            fi
+            echo "Program laptop berlisensi [GPL-3.0]($repo/blob/$GITHUB_SHA/linux/LICENSE). Lisensi app iPad belum dipilih."
+          } > catatan.md
+          cat catatan.md >> "$GITHUB_STEP_SUMMARY"
+          { echo "TAG=$tag"; echo "JUDUL=iPad Display: laptop $laptop, iPad $IPAD"; } >> "$GITHUB_ENV"
+      - name: Buat rilis
+        run: |
+          set -euo pipefail
+          draf=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$draf" = false ]; then
+            echo "::error::Rilis $TAG sudah terbit. Naikkan versi di linux/ atau ios/ dulu."
+            exit 1
+          fi
+          if [ "$TERBITKAN" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Hanya main yang boleh langsung terbit."
+            exit 1
+          fi
+          # Draf lama dengan versi yang sama diganti.
+          if [ "$draf" = true ]; then gh release delete "$TAG" --yes; fi
+          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "$JUDUL" --notes-file catatan.md
+          if [ "$TERBITKAN" = true ]; then gh release edit "$TAG" --draft=false --latest; fi
