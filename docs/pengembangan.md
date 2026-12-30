@@ -2,11 +2,33 @@
 
 ## Membuat rilis
 
-1. Naikkan versinya: `linux/package.blood`, `linux/gui/package.blood`, dan `linux/packaging/changelog`, atau `MARKETING_VERSION` di proyek `ios/`. Tunggu workflow `ipad` lulus kalau `ios/` berubah.
-2. Jalankan **Actions > rilis > Run workflow**, atau `gh workflow run rilis.yml`.
-3. Baca drafnya di halaman Releases, lalu tekan **Publish release**. Centang **terbitkan** di langkah 2 kalau tidak perlu melihat drafnya dulu.
+Mendorong tag versi langsung membangun dan menerbitkan rilis, tanpa draf.
 
-Tag rilis mengikuti kedua versi, misalnya `laptop-0.8.0-ipad-0.4.1`. Versi yang sudah terbit tidak bisa ditimpa.
+1. Naikkan versi di `linux/package.blood`, `linux/gui/package.blood`, dan `linux/packaging/changelog`. Versi ini jadi versi rilisnya, juga kalau yang berubah hanya app iPad. Kalau `ios/` berubah, naikkan juga `MARKETING_VERSION` di proyeknya.
+2. Dorong ke `main`, lalu dorong tag-nya:
+
+   ```sh
+   git fetch origin
+   git tag v0.8.0 origin/main
+   git push origin v0.8.0
+   ```
+
+Workflow `rilis` memeriksa bahwa tag sama dengan versi di `linux/package.blood` dan commit-nya ada di `main`, membangun dan memasang `.deb` di Ubuntu bersih, mengambil app iPad yang lulus uji untuk kode `ios/` yang sama, lalu menerbitkan semuanya. Kalau build iPad-nya masih jalan, workflow menunggunya.
+
+Rilis baru terlihat sesudah semua langkah lulus. Kalau gagal di tengah:
+
+- **Gangguan sesaat, atau build iPad belum lulus:** buka run-nya di Actions, lalu tekan **Re-run failed jobs**.
+- **Kode atau versinya salah:** perbaiki di `main`, lalu pindahkan tag-nya. Ini hanya untuk versi yang belum terbit:
+
+  ```sh
+  git fetch origin
+  git tag -f v0.8.0 origin/main
+  git push -f origin v0.8.0
+  ```
+
+Versi yang sudah terbit tidak bisa ditimpa. Naikkan versinya dan pakai tag baru.
+
+**Actions > rilis > Run workflow** menjalankan semuanya kecuali penerbitannya, untuk mencoba tanpa rilis.
 
 ## Nama lama
 

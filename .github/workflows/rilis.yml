@@ -1,26 +1,56 @@
 name: rilis
-# Membuat rilis berisi paket .deb dan app iPad tanpa tanda tangan.
-# Jalankan dari tab Actions > rilis > Run workflow, atau: gh workflow run rilis.yml
-# Hasilnya draf yang hanya terlihat oleh pemilik repo, kecuali kotak "terbitkan" dicentang.
-# Nama rilis diambil dari versi di linux/package.blood dan versi app iPad.
+# Mendorong tag versi langsung membangun dan menerbitkan rilis untuk umum:
+#   git tag v0.8.0 origin/main && git push origin v0.8.0
+# Tag harus sama dengan versi di linux/package.blood. Lihat docs/pengembangan.md.
+# Run workflow (tanpa tag) menjalankan semuanya kecuali penerbitannya.
 on:
+  push:
+    tags: ["v[0-9]*"]
   workflow_dispatch:
-    inputs:
-      terbitkan:
-        description: Langsung terbitkan untuk umum (tanpa ini, hasilnya draf)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
+# Tag yang dipindahkan menggantikan percobaan sebelumnya.
 concurrency:
-  group: rilis
-  cancel-in-progress: false
+  group: rilis-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  cek:
+    name: Cek tag dan versi
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Cek
+        run: |
+          set -euo pipefail
+          versi() { sed -n 's/^ *version: "\(.*\)"/\1/p' "$1"; }
+          paket=$(versi linux/package.blood)
+          jendela=$(versi linux/gui/package.blood)
+          catatan=$(dpkg-parsechangelog -l linux/packaging/changelog -S Version)
+          if [ "$paket" != "$jendela" ] || [ "$paket" != "$catatan" ]; then
+            echo "::error::Versi di linux/ belum sama: package.blood $paket, gui/package.blood $jendela, packaging/changelog $catatan."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$paket" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME tidak cocok dengan versi $paket di linux/package.blood. Hapus tag ini, lalu pakai v$paket atau naikkan versinya."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor HEAD origin/main; then
+              echo "::error::Tag $GITHUB_REF_NAME menunjuk commit yang belum ada di main. Dorong main dulu."
+              exit 1
+            fi
+          fi
+          echo "Versi $paket"
+
   deb:
     name: Paket .deb
+    needs: cek
     runs-on: ubuntu-24.04
     # dpkg-shlibdeps mencatat versi pustaka mesin ini, jadi harus sama dengan sasaran paketnya.
     container: ubuntu:26.04
@@ -45,13 +75,6 @@ jobs:
           mkdir /tmp/blood
           tar xzf /tmp/blood.tar.gz -C /tmp/blood
           echo /tmp/blood >> "$GITHUB_PATH"
-      - name: Cek versi
-        working-directory: linux
-        run: |
-          set -euo pipefail
-          paket=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
-          catatan=$(dpkg-parsechangelog -l packaging/changelog -S Version)
-          [ "$paket" = "$catatan" ] || { echo "::error::package.blood berisi $paket, packaging/changelog berisi $catatan"; exit 1; }
       - name: Uji
         working-directory: linux
         run: |
@@ -103,43 +126,48 @@ jobs:
           apt-get remove -y -q blood-display >/dev/null
           test ! -e /usr/bin/blood-display
 
-  rilis:
-    name: Rilis
-    needs: [deb, pasang]
+  ipad:
+    name: App iPad yang sudah lulus uji
+    needs: cek
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Mesin Mac GitHub kadang antre lama, jadi job ini boleh menunggu.
+    timeout-minutes: 190
     permissions:
-      contents: write
+      contents: read
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      TERBITKAN: ${{ inputs.terbitkan }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v7
-        with:
-          name: deb
-          path: dist
-      - name: Ambil app iPad yang sudah lulus uji
-        # Memakai build dari workflow ipad untuk kode ios/ yang sama, jadi tidak perlu antre mesin Mac lagi.
+      - name: Ambil dari workflow ipad
+        # App-nya tidak dibangun lagi di sini: dipakai build yang lulus uji untuk kode ios/ yang sama.
         run: |
           set -euo pipefail
-          run=
-          while read -r nomor commit; do
-            if git diff --quiet "$commit" HEAD -- ios ':(exclude)*.md' ':(exclude)ios/scripts' ':(exclude)ios/blood-core' 2>/dev/null; then
-              run=$nomor
-              break
-            fi
-          done < <(gh run list --workflow ipad.yml --status success --limit 20 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+          for menit in $(seq 180); do
+            run='' jalan=''
+            daftar=$(gh run list --workflow ipad.yml --limit 30 --json databaseId,headSha,status,conclusion \
+              --jq '.[] | "\(.databaseId) \(.headSha) \(.status) \(.conclusion)"') || daftar=''
+            while read -r nomor commit status akhir; do
+              [ -n "$nomor" ] || continue
+              git diff --quiet "$commit" HEAD -- ios ':(exclude)*.md' ':(exclude)ios/scripts' ':(exclude)ios/blood-core' 2>/dev/null || continue
+              if [ "$akhir" = success ]; then run=$nomor; break; fi
+              if [ "$status" != completed ]; then jalan=$nomor; fi
+            done <<<"$daftar"
+            [ -z "$run" ] || break
+            # Build untuk kode yang baru didorong butuh sebentar sampai terdaftar.
+            if [ -z "$jalan" ] && [ "$menit" -gt 5 ]; then break; fi
+            echo "Menunggu build iPad ${jalan:-terdaftar}"
+            sleep 60
+          done
           if [ -z "$run" ]; then
-            echo "::error::Belum ada build iPad yang lulus uji untuk kode ios/ ini. Tunggu atau ulangi workflow ipad dulu."
+            echo "::error::Belum ada build iPad yang lulus uji untuk kode ios/ ini. Ulangi workflow ipad sampai lulus, lalu tekan Re-run failed jobs di sini."
             exit 1
           fi
           echo "Memakai build iPad $run"
           gh run download "$run" --name ipad --dir ipad || {
-            echo "::error::Build iPad $run sudah dihapus GitHub (disimpan 30 hari). Jalankan workflow ipad di main dulu."
+            echo "::error::Build iPad $run tidak bisa diunduh; GitHub menghapusnya sesudah 30 hari. Jalankan workflow ipad di main, lalu tekan Re-run failed jobs di sini."
             exit 1
           }
           (cd ipad && sha256sum -c SHA256SUMS.txt)
@@ -148,20 +176,45 @@ jobs:
             echo "::error::App iPad ini bertanda tangan, jadi tidak boleh masuk rilis."
             exit 1
           fi
-          unzip -p ipad/IpadDisplay.ipa Payload/IpadDisplay.app/Info.plist > ipad/Info.plist
-          python3 - ipad/Info.plist >> "$GITHUB_ENV" <<'PY'
-          import plistlib, sys
-          info = plistlib.load(open(sys.argv[1], "rb"))
-          print("IPAD=" + info["CFBundleShortVersionString"])
-          print("IPADOS=" + info["MinimumOSVersion"])
-          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ipa
+          path: ipad/IpadDisplay.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+  rilis:
+    name: Rilis
+    needs: [deb, pasang, ipad]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          name: deb
+          path: dist
+      - uses: actions/download-artifact@v7
+        with:
+          name: ipa
+          path: ipad
       - name: Susun rilis
         run: |
           set -euo pipefail
           laptop=$(dpkg-deb -f dist/*.deb Version)
-          tag=laptop-$laptop-ipad-$IPAD
+          unzip -p ipad/IpadDisplay.ipa Payload/IpadDisplay.app/Info.plist > ipad/Info.plist
+          info() { python3 -c 'import plistlib, sys; print(plistlib.load(open("ipad/Info.plist", "rb"))[sys.argv[1]])' "$1"; }
+          ipad=$(info CFBundleShortVersionString)
+          ipados=$(info MinimumOSVersion)
+          commit=$(git rev-parse HEAD)
           deb=blood-display_${laptop}_amd64.deb
-          ipa=BloodDisplay_${IPAD}_unsigned.ipa
+          ipa=BloodDisplay_${ipad}_unsigned.ipa
           mv ipad/IpadDisplay.ipa "dist/$ipa"
           (cd dist && sha256sum "$deb" "$ipa" | tee SHA256SUMS.txt)
           repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
@@ -172,7 +225,7 @@ jobs:
             echo "| Berkas | Untuk |"
             echo "|---|---|"
             echo "| \`$deb\` | laptop: Ubuntu 26.04 dengan GNOME (Wayland), amd64 |"
-            echo "| \`$ipa\` | iPad: iPadOS $IPADOS atau lebih baru, **belum ditandatangani** |"
+            echo "| \`$ipa\` | iPad: iPadOS $ipados atau lebih baru, **belum ditandatangani** |"
             echo "| \`SHA256SUMS.txt\` | untuk memeriksa unduhan: \`sha256sum -c SHA256SUMS.txt\` |"
             echo
             echo "### Memasang di laptop"
@@ -183,7 +236,7 @@ jobs:
             echo
             echo "### Memasang di iPad"
             echo
-            echo "App ini tidak bisa langsung dipasang. Tanda tangani dulu dengan sertifikat dan profil Apple milikmu, seperti di [petunjuk memasang lewat kabel]($repo/blob/$GITHUB_SHA/ios/README.md#pasang-lewat-kabel-dari-ubuntu)."
+            echo "App ini tidak bisa langsung dipasang. Tanda tangani dulu dengan sertifikat dan profil Apple milikmu, seperti di [petunjuk memasang lewat kabel]($repo/blob/$commit/ios/README.md#pasang-lewat-kabel-dari-ubuntu)."
             echo
             if [ -n "$sebelumnya" ]; then
               echo "### Perubahan sejak $sebelumnya"
@@ -191,23 +244,19 @@ jobs:
               git log --no-merges --format='- %s' "$sebelumnya..HEAD" -- linux ios
               echo
             fi
-            echo "Program laptop berlisensi [GPL-3.0]($repo/blob/$GITHUB_SHA/linux/LICENSE). Lisensi app iPad belum dipilih."
+            echo "Program laptop berlisensi [GPL-3.0]($repo/blob/$commit/linux/LICENSE). Lisensi app iPad belum dipilih."
           } > catatan.md
           cat catatan.md >> "$GITHUB_STEP_SUMMARY"
-          { echo "TAG=$tag"; echo "JUDUL=Blood Display: laptop $laptop, iPad $IPAD"; } >> "$GITHUB_ENV"
-      - name: Buat rilis
+          echo "JUDUL=Blood Display $laptop" >> "$GITHUB_ENV"
+      - name: Terbitkan
+        if: ${{ github.ref_type == 'tag' }}
         run: |
           set -euo pipefail
-          draf=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          draf=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null || true)
           if [ "$draf" = false ]; then
-            echo "::error::Rilis $TAG sudah terbit. Naikkan versi di linux/ atau ios/ dulu."
+            echo "::error::Rilis $GITHUB_REF_NAME sudah terbit dan tidak diubah. Untuk perubahan baru, naikkan versinya dan pakai tag baru."
             exit 1
           fi
-          if [ "$TERBITKAN" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Hanya main yang boleh langsung terbit."
-            exit 1
-          fi
-          # Draf lama dengan versi yang sama diganti.
-          if [ "$draf" = true ]; then gh release delete "$TAG" --yes; fi
-          gh release create "$TAG" dist/* --draft --target "$GITHUB_SHA" --title "$JUDUL" --notes-file catatan.md
-          if [ "$TERBITKAN" = true ]; then gh release edit "$TAG" --draft=false --latest; fi
+          # Sisa percobaan yang terputus sebelum terbit.
+          if [ "$draf" = true ]; then gh release delete "$GITHUB_REF_NAME" --yes; fi
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --title "$JUDUL" --notes-file catatan.md
