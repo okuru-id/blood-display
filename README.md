@@ -1,26 +1,63 @@
-# Blood Display
+<p align="center">
+  <img src="ios/IpadDisplay/Assets.xcassets/AppIcon.appiconset/ikon.png" width="112" alt="Ikon Blood Display">
+</p>
 
-iPad sebagai layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi. Masih eksperimen.
+<h1 align="center">Blood Display</h1>
+
+<p align="center">Jadikan iPad layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi.</p>
+
+<p align="center">
+  <a href="https://github.com/okuru-id/ipad-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/ipad-display?label=rilis" alt="Rilis terbaru"></a>
+  <a href="https://github.com/okuru-id/ipad-display/actions/workflows/ipad.yml"><img src="https://github.com/okuru-id/ipad-display/actions/workflows/ipad.yml/badge.svg?branch=main" alt="Status build dan uji app iPad"></a>
+</p>
+
+<p align="center">
+  <a href="#memasang">Memasang</a> · <a href="#mulai-memakai">Mulai memakai</a> · <a href="#status-dan-batasan">Status dan batasan</a> · <a href="#membangun-dari-sumber">Membangun dari sumber</a> · <a href="#lisensi">Lisensi</a>
+</p>
+
+![Jendela Blood Display di laptop: memilih iPad, tersambung, dan mode Kendali iPad](docs/jendela.png)
+
+<p align="center"><sub>Jendela Blood Display di laptop, dengan nama iPad dan angka contoh.</sub></p>
+
+Blood Display terdiri dari program di laptop dan app di iPad. Keduanya tersambung langsung, tanpa server di tengah.
+
+## Fitur
+
+- **Layar tambahan.** iPad menjadi layar kedua GNOME, di resolusi penuh iPad dengan sasaran 60 gambar per detik.
+- **Kabel atau Wi-Fi.** Wi-Fi dipasangkan sekali dengan kode 6 angka, lalu semuanya bersandi (TLS 1.3). Saat kabel dicabut, gambar pindah ke Wi-Fi tanpa memindahkan jendela.
+- **Sentuhan dan keyboard iPad.** Ketuk, seret, cubit, dan scroll di iPad, dan mengetik dengan keyboard yang terpasang di sana.
+- **Kendali iPad.** Kursor dan keyboard laptop menyeberang ke iPad lewat Bluetooth, tanpa app di iPad.
+- **Encoder kartu grafis.** Memakai NVENC di kartu NVIDIA, dan x264 di laptop lain.
+
+## Kebutuhan
+
+| | |
+|---|---|
+| **Laptop** | Ubuntu 26.04 dengan GNOME (Wayland), Intel atau AMD 64-bit |
+| **iPad** | iPadOS 17.4 atau lebih baru |
+| **Akun Apple** | untuk menandatangani app iPad, lihat [Di iPad](#di-ipad) |
 
 ## Memasang
 
 ### Di laptop
 
-Untuk Ubuntu 26.04 dengan GNOME (Wayland), Intel atau AMD 64-bit:
-
 ```sh
 curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.sh | sh
 ```
 
-[Skrip itu](install.sh) mengunduh paket `.deb` dari rilis terbaru, mencocokkannya dengan `SHA256SUMS.txt`, lalu memasangnya dengan `apt`. Jalankan lagi untuk memperbarui. Menghapusnya: `sudo apt remove blood-display`.
+[Skrip itu](install.sh) mengunduh paket `.deb` dari rilis terbaru, mencocokkannya dengan `SHA256SUMS.txt`, lalu memasangnya dengan `apt`. Jalankan lagi untuk memperbarui.
 
-Kalau `curl` belum ada: `sudo apt install curl`. Bisa juga tanpa skrip: unduh `.deb` dari [Releases](https://github.com/okuru-id/ipad-display/releases/latest), lalu `sudo apt install ./blood-display_*_amd64.deb`.
+| | |
+|---|---|
+| `curl` belum ada | `sudo apt install curl` |
+| Memasang tanpa skrip | unduh `.deb` dari [Releases](https://github.com/okuru-id/ipad-display/releases/latest), lalu `sudo apt install ./blood-display_*_amd64.deb` |
+| Menghapus | `sudo apt remove blood-display` |
 
 ### Di iPad
 
-Butuh iPadOS 17.4 atau lebih baru. App di Releases **belum ditandatangani**, dan iPad menolak app seperti itu. Jadi tandatangani dulu dengan akun Apple milikmu, dengan salah satu cara ini.
+App di Releases **belum ditandatangani**, dan iPad menolak app seperti itu. Tandatangani dulu dengan akun Apple milikmu, dengan salah satu cara ini.
 
-#### Dari Ubuntu, dengan sertifikat Apple Developer
+#### Cara 1: dari Ubuntu, dengan sertifikat Apple Developer
 
 Yang dibutuhkan: sertifikat development dalam `.p12`, dan profil `.mobileprovision` yang memuat iPad-mu. Keduanya dibuat di [developer.apple.com](https://developer.apple.com/account/resources/) dengan keanggotaan Apple Developer Program.
 
@@ -52,7 +89,7 @@ Yang dibutuhkan: sertifikat development dalam `.p12`, dan profil `.mobileprovisi
    pymobiledevice3 apps install --developer siap.ipa
    ```
 
-#### Dari Mac, dengan akun Apple gratis
+#### Cara 2: dari Mac, dengan akun Apple gratis
 
 1. Unduh repo ini, lalu buka `ios/IpadDisplay.xcodeproj` di Xcode 16 atau lebih baru.
 2. Di target **IpadDisplay** > **Signing & Capabilities**, centang **Automatically manage signing**, pilih **Team** milikmu, dan ganti **Bundle Identifier** dengan nama yang belum dipakai, misalnya `com.namamu.blooddisplay`.
@@ -61,25 +98,45 @@ Yang dibutuhkan: sertifikat development dalam `.p12`, dan profil `.mobileprovisi
 
 Dengan akun gratis, app berhenti bisa dibuka [setelah 7 hari](https://developer.apple.com/support/compare-memberships/). Tekan **Run** lagi untuk memperpanjangnya.
 
-### Menyambungkan
+## Mulai memakai
 
-Buka Blood Display di iPad dan di laptop, colok kabel, lalu tekan **Sambungkan** di laptop. Untuk Wi-Fi, nyalakan dulu di app iPad, lalu **Pasangkan** sekali dengan kode 6 angka. Selengkapnya di [`linux/README.md`](linux/README.md).
+1. Buka **Blood Display** di iPad dan di laptop.
+2. Colok iPad ke laptop, lalu tekan **Sambungkan** di laptop.
+3. Atur letak layarnya di jendela Blood Display atau di Settings > Displays.
 
-## Isi repo
+**Tanpa kabel:** nyalakan **Sambungan Wi-Fi** di app iPad, tekan **Pasangkan** di laptop, ketuk **Pasangkan laptop** di iPad, lalu ketik kode 6 angkanya di laptop. Cukup sekali.
 
-| Folder | Isi | Lisensi |
-|---|---|---|
-| [`linux/`](linux/README.md) | program di laptop: layar tambahan lewat kabel atau Wi-Fi, dan kendali iPad lewat Bluetooth | GPL-3.0, lihat [`linux/LICENSE`](linux/LICENSE) |
-| [`ios/`](ios/README.md) | app iPad: menampilkan layar laptop lewat kabel atau Wi-Fi yang bersandi, dan mengirim sentuhan | belum dipilih |
+**Kendali iPad:** pilih **Kendali iPad** di laptop, tekan **Pasangkan iPad**, lalu ketuk nama laptopmu di Settings > Bluetooth di iPad. Setelah itu tekan **Nyalakan** dan dorong kursor ke tepi layar untuk menyeberang. **Super+Shift+Esc** selalu mengembalikannya ke laptop.
 
-Kedua folder adalah program terpisah. Lisensi `linux/` tidak berlaku untuk `ios/`.
+Kalau ada yang tidak jalan, `blood-display doctor` memeriksa laptopmu tanpa mengubah apa pun. Penjelasan lengkapnya di [`linux/README.md`](linux/README.md).
 
-Nama lamanya iPad Display. Yang masih memakai nama itu: repo ini, folder pengaturan `~/.config/ipad-display`, layanan Bonjour `_ipaddisplay._tcp`, dan nama target di Xcode.
+## Status dan batasan
 
-## Membuat rilis
+Blood Display masih eksperimen.
 
-1. Naikkan versinya: `linux/package.blood`, `linux/gui/package.blood`, dan `linux/packaging/changelog`, atau `MARKETING_VERSION` di proyek `ios/`. Tunggu workflow `ipad` lulus kalau `ios/` berubah.
-2. Jalankan **Actions > rilis > Run workflow**, atau `gh workflow run rilis.yml`.
-3. Baca drafnya di halaman Releases, lalu tekan **Publish release**. Centang **terbitkan** di langkah 2 kalau tidak perlu melihat drafnya dulu.
+| Bagian | Sudah dicoba di |
+|---|---|
+| Layar tambahan lewat kabel | iPad sungguhan |
+| Kendali iPad lewat Bluetooth | iPad sungguhan; pengaturan kecepatan kursornya baru di simulasi |
+| Wi-Fi, sentuhan, dan keyboard iPad | simulator iPad dan iPad tiruan, belum di iPad sungguhan |
 
-Tag rilis mengikuti kedua versi, misalnya `laptop-0.8.0-ipad-0.4.1`. Versi yang sudah terbit tidak bisa ditimpa.
+- Hanya untuk GNOME di Wayland. KDE, X11, dan distro lain belum didukung.
+- Tekanan dan kemiringan Apple Pencil belum dipakai: Pencil bekerja seperti mouse.
+- Sambungan kabel tidak disandi. Sambungan Wi-Fi disandi.
+
+## Membangun dari sumber
+
+| Folder | Isi |
+|---|---|
+| [`linux/`](linux/README.md) | program laptop, ditulis dalam [Blood](https://github.com/anomalyco/blood) dengan sedikit C |
+| [`ios/`](ios/README.md) | app iPad, ditulis dalam Swift |
+| [`docs/`](docs/pengembangan.md) | cara membuat rilis dan catatan pengembangan |
+
+Perintah build dan ujinya ada di README masing-masing folder.
+
+## Lisensi
+
+Kedua folder adalah program terpisah.
+
+- **`linux/`:** [GPL-3.0](linux/LICENSE). Protokolnya mengikuti [OpenDisplay](https://github.com/peetzweg/opendisplay); sumber lain disebut di [`linux/README.md`](linux/README.md#lisensi).
+- **`ios/`:** lisensinya belum dipilih, dan GPL-3.0 di atas tidak berlaku untuknya.
