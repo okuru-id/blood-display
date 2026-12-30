@@ -53,6 +53,7 @@
     <string name="delay_line">delay %1$s, worst %2$s</string>
     <string name="decoding_line">decoding %1$s</string>
     <string name="pointer_line">pointer %1$s/s, gaps %2$s, worst %3$s</string>
+    <string name="drawn_line">drawn %1$s/s, held back %2$s, missed %3$s</string>
 
     <string name="log_opened">app opened, version %1$s</string>
     <string name="log_stopped_without_notice">last time the app stopped without notice: it crashed, was reinstalled, or was stopped by Android</string>

@@ -29,7 +29,7 @@ Mati sampai dinyalakan di app. Nyalakan **Sambungan Wi-Fi**, tekan **Pasangkan l
 
 Lewat kabel, app mendengarkan di soket abstrak `com.kurob.blooddisplay`, bukan di port TCP, dan memeriksa siapa yang menyambung: hanya adb yang dilayani, app lain di Android yang sama ditolak. Yang belum terlindungi adalah arah sebaliknya: selagi app ini tertutup, app lain bisa memakai nama soket itu lebih dulu dan berpura-pura menjadi layar. App ini memberi tahu kalau namanya sudah terpakai.
 
-Selama layar laptop tampil lewat Wi-Fi, app menahan radio Wi-Fi tetap bangun (`WIFI_MODE_FULL_LOW_LATENCY`), supaya letak penunjuk tidak datang bergerombol. Lewat kabel, atau di belakang layar, tidak.
+Selama layar laptop tampil lewat Wi-Fi, app menahan radio Wi-Fi tetap bangun (`WIFI_MODE_FULL_LOW_LATENCY`), supaya letak penunjuk tidak datang bergerombol. Lewat kabel, atau di belakang layar, tidak. Yang masih bergerombol diratakan `PointerSmoother.kt`: tiap letak membawa waktu GNOME menaruhnya di sana (`t`, jam laptop), dan penunjuk diputar ulang menurut jam itu, tertinggal 8 sampai 50 ms menurut keadaan jaringan. Angkanya tampil di baris "digambar": gambar per detik, lama ditahan, dan bagian yang terlewat karena letak berikutnya belum datang.
 
 ## Bedanya dengan app iPad
 

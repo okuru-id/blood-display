@@ -143,6 +143,7 @@ class Link:
         self.key = secrets.token_bytes(32)
         self.udp = None
         self.count = 0
+        self.left = 0
         self.config = False
         self.welcomed = False
         self.mute = False
@@ -234,6 +235,9 @@ class Link:
             self.count = max(self.count, n)
             if m["type"] != "cursor":
                 wrong(f"{m['type']} by UDP")
+            if m.get("t", 0) <= self.left:
+                wrong(f"a cursor datagram of the time {m.get('t')}, after {self.left}")
+            self.left = m.get("t", 0)
             rep["udp"] += 1
 
     def pair(self, m):

@@ -3,6 +3,7 @@ package com.kurob.blooddisplay
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import android.view.Surface
 import android.view.Window
 import androidx.compose.runtime.getValue
@@ -91,7 +92,7 @@ class StreamModel(
     }
 
     private val server = LaptopServer(context.applicationContext)
-    private val pointer = PointerFeed()
+    private val pointer = PointerFeed { screen.move(it) }
     private val input = InputSender()
     private val activeFlag = AtomicBoolean(false)
     private val active: AtomicBoolean get() = activeFlag
@@ -105,7 +106,8 @@ class StreamModel(
     private val lock = ReentrantLock()
 
     init {
-        server.onCursor = { spot -> pointer.put(spot) { screen.move(it) } }
+        server.onCursor = { spot -> pointer.put(spot) }
+        server.onPointerDrawn = { pointer.take() }
         server.onCursorPicture = { picture -> screen.setPointer(picture) }
         input.send = { message -> server.sendInput(message) }
         server.onEvent = { event -> handle(event) }
@@ -398,13 +400,16 @@ class StreamModel(
 }
 
 /**
- * Meneruskan letak penunjuk ke utas utama. Kalau antreannya sibuk, hanya letak terbaru yang
- * digambar; yang lama tidak ditumpuk. Pasangan `PointerFeed` di iOS.
+ * Meneruskan letak penunjuk ke utas utama. Yang membawa jam laptop (lewat Wi-Fi) diratakan dulu oleh
+ * [PointerSmoother] dan digambar di tiap gambar layar. Yang lain (lewat kabel) langsung digambar; kalau
+ * antreannya sibuk hanya letak terbaru, yang lama tidak ditumpuk. Pasangan `PointerFeed` di iOS.
  */
-class PointerFeed {
+class PointerFeed(private val draw: (CursorSpot) -> Unit) {
     private val lock = ReentrantLock()
     private var latest = CursorSpot()
     private var waiting = false
+    private var smooth = false
+    private val smoother = PointerSmoother()
 
     /**
      * Tanpa `createAsync`, letak yang datang sesudah sebuah gambar layar dijadwalkan baru diproses
@@ -412,13 +417,20 @@ class PointerFeed {
      */
     private val main = Handler.createAsync(Looper.getMainLooper())
 
-    fun put(spot: CursorSpot, draw: (CursorSpot) -> Unit) {
+    // Dua ini hanya di utas utama.
+    private var ticking = false
+    private val tick = Choreographer.FrameCallback { frame(it) }
+
+    fun put(spot: CursorSpot) {
+        val arrived = System.nanoTime() / 1e6
         val schedule = lock.withLock {
             // Letak yang disusul letak lebih baru sudah tidak berguna.
             if (spot.sequence != 0L && spot.source == latest.source && spot.sequence <= latest.sequence) {
                 false
             } else {
                 latest = spot
+                smooth = spot.sent > 0
+                if (smooth) smoother.put(spot, spot.sent, arrived)
                 val wasWaiting = waiting
                 waiting = true
                 !wasWaiting
@@ -426,15 +438,35 @@ class PointerFeed {
         }
         if (!schedule) return
         main.post {
-            val newest = lock.withLock {
+            val (newest, smoothed) = lock.withLock {
                 waiting = false
-                latest
+                latest to smooth
             }
-            draw(newest)
+            if (!smoothed) {
+                draw(newest)
+            } else if (!ticking) {
+                ticking = true
+                Choreographer.getInstance().postFrameCallback(tick)
+            }
         }
     }
 
+    private fun frame(nanos: Long) {
+        ticking = false
+        if (!lock.withLock { smooth }) return
+        draw(smoother.at(nanos / 1e6) ?: return)
+        if (smoother.isResting) return
+        ticking = true
+        Choreographer.getInstance().postFrameCallback(tick)
+    }
+
+    fun take(): PointerSmoother.Drawn? = smoother.take()
+
     fun reset() {
-        lock.withLock { latest = CursorSpot() }
+        lock.withLock {
+            latest = CursorSpot()
+            smooth = false
+            smoother.reset()
+        }
     }
 }

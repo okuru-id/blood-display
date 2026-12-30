@@ -19,6 +19,8 @@ class StreamStats {
         var pointerGap95: Double? = null,
         /** Letak penunjuk datang lewat UDP. */
         var udp: Boolean = false,
+        /** Penunjuk yang diratakan: berapa kali digambar, dan berapa lama ditahan. */
+        var drawn: PointerSmoother.Drawn? = null,
     )
 
     private val lock = ReentrantLock()

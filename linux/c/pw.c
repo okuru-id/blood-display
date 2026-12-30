@@ -63,6 +63,7 @@ struct od_cursor {
     uint32_t sprite_serial;
     uint32_t w, h;
     int32_t hot_x, hot_y;
+    uint64_t at_ns; /* when GNOME put it there, however late it is read */
 };
 
 struct od_pw {
@@ -189,8 +190,12 @@ static void take_cursor(struct od_pw *p, struct spa_buffer *buf)
     struct spa_meta_cursor *c = meta->data;
     uint32_t visible = spa_meta_cursor_is_valid(c) ? 1 : 0;
     if (visible != p->cursor.visible ||
-        (visible && (c->position.x != p->cursor.x || c->position.y != p->cursor.y)))
+        (visible && (c->position.x != p->cursor.x || c->position.y != p->cursor.y))) {
+        struct spa_meta_header *hd = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof *hd);
+        uint64_t now = now_ns(), pts = hd && hd->pts > 0 ? (uint64_t)hd->pts : 0;
+        p->cursor.at_ns = pts && pts <= now && now - pts < 200000000ull ? pts : now;
         p->events |= EV_CURSOR;
+    }
     p->cursor.visible = visible;
     if (!visible)
         return;

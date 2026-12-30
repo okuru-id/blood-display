@@ -4,17 +4,17 @@ English · [Bahasa Indonesia](CHANGELOG.id.md)
 
 Every change to Blood Display that its users will notice, newest version first. How to write it is in [AGENTS.md](AGENTS.md#menulis-changelog).
 
-## 0.12.0 (2026-12-30)
+## 0.12.1 (2026-12-30)
 
 A smoother pointer on Android, and unplugging the cable no longer ends the picture. Update the laptop and the Android app together.
 
 ### Action needed
 
-- Reinstall the Android app: over the cable, this version needs app 0.2.0, and app 0.2.0 needs this version on the laptop. Pairing for Wi-Fi stays.
+- Reinstall the Android app: over the cable, this version needs app 0.2.1, and app 0.2.1 needs this version on the laptop. Pairing for Wi-Fi stays.
 
 ### Added
 
-- On Android, **Show numbers while connected** now also tells how many pointer positions arrive each second, the gaps between them, and whether they come over UDP.
+- On Android, **Show numbers while connected** now also tells how many pointer positions arrive each second, the gaps between them, and whether they come over UDP, and how often the pointer is drawn.
 - `blood-display run --cable ID` starts with one device on the cable and may go on over Wi-Fi, as the window does.
 
 ### Changed
@@ -25,6 +25,8 @@ A smoother pointer on Android, and unplugging the cable no longer ends the pictu
 ### Fixed
 
 - The pointer on Android moves without recalculating the whole window at every step, and Android's Wi-Fi radio is kept awake while the laptop's screen is shown. Both could make it stutter.
+- Over Wi-Fi, the Android app evens out the pointer's movement when the network, or a laptop busy encoding a picture, delivers its positions in bunches. The pointer follows the mouse up to 50 ms later for it, less on a calm network. Over the cable nothing is held back.
+- While the laptop's screen is shown, Android is asked to keep its display at the highest refresh rate. Many devices lower it when nobody touches the screen.
 - On Android, every picture now appears as soon as it is decoded, instead of waiting for the next one.
 - When the cable is unplugged, a device that is paired for Wi-Fi goes on over Wi-Fi again when it was connected from the window, and back when the cable returns. This had stopped working in 0.11.0, and now works for Android too.
 - With several devices connected, each one comes back as itself: a lost connection no longer continues on another iPad or Android.
@@ -36,7 +38,7 @@ A smoother pointer on Android, and unplugging the cable no longer ends the pictu
 
 ### Not yet tested
 
-- The smoother pointer, unplugging the cable, and the new cable connection have been tried on the Android emulator and with simulated devices, not yet on a real Android or iPad.
+- The evened-out pointer, unplugging the cable, and the new cable connection have been tried on the Android emulator and with simulated devices, not yet on a real Android or iPad.
 
 ## 0.11.1 (2026-12-30)
 

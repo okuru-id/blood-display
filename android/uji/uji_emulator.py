@@ -312,6 +312,25 @@ cek(s is not None and s["fps"] > 10 and s["transport"] == "wifi", "gambar pindah
 show(wifi, green)
 cek(locks(), "radio ditahan bangun selama layar tampil lewat Wi-Fi")
 
+# Mouse berputar, tetapi letaknya diantar bergerombol seperti oleh radio: ditahan 35 ms, lalu dilepas sekaligus.
+wifi.send(type="cursorImg", png=base64.b64encode(png(side, (255, 0, 255, 255))).decode(), nw=side / W, nh=side / H, ax=0.0, ay=0.0)
+seen, t0, held = len(wifi.got), time.time(), []
+for i in range(120 * 5):
+    now = time.time()
+    a = (now - t0) * 3
+    held.append(dict(type="cursor", x=round(0.5 + 0.3 * math.cos(a), 5), y=round(0.5 + 0.3 * math.sin(a), 5), v=1, s=last + 10 + i, t=round(now * 1000 % 1e9, 1)))
+    if i % 40 not in (1, 2, 3, 4):
+        for m in held:
+            wifi.send(**m)
+        held = []
+    time.sleep(max(0, t0 + (i + 1) / 120 - time.time()))
+wifi.send(type="cursor", x=0.25, y=0.5, v=1, s=last + 900, t=round(time.time() * 1000 % 1e9, 1))
+time.sleep(2.2)
+told = [{k: m.get(k) for k in ("cur", "cur95", "draw", "held", "miss")} for m in wifi.got[seen:] if m["type"] == "stats" and m.get("draw")]
+print("angka  penunjuk yang diratakan:", told, flush=True)
+cek(any(m["draw"] > 8 and 15 < m["held"] <= 50 for m in told), "letak yang bergerombol diputar ulang, ditahan secukupnya")
+cek(pointer_at(magenta(screenshot("rata")), shot[0] * 0.25, shot[1] * 0.5), "penunjuk yang diratakan berhenti tepat di letak terakhir")
+
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 n = struct.pack(">Q", 1)
 sealed = n + AESGCM(base64.b64decode(h2["cursorKey"])).encrypt(bytes(4) + n, json.dumps(dict(type="cursor", x=0.6, y=0.5, v=1, s=10 ** 6)).encode(), None)

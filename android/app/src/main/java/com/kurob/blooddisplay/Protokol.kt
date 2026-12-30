@@ -11,6 +11,8 @@ data class CursorSpot(
     var sequence: Long = 0,
     /** Sambungan asalnya. Nomor urut hanya bisa dibandingkan di sambungan yang sama. */
     var source: Any? = null,
+    /** Jam laptop saat penunjuk ada di sini, ms. Hanya lewat Wi-Fi; 0 berarti tidak disebut. */
+    var sent: Double = 0.0,
 )
 
 /** Gambar penunjuk mouse. Ukuran dan titik tunjuknya juga berupa bagian, bukan piksel. */
@@ -112,6 +114,7 @@ object Wire {
                 spot.x = clamp(number(message, "x") ?: 0.0, 0.0, 1.0)
                 spot.y = clamp(number(message, "y") ?: 0.0, 0.0, 1.0)
                 spot.sequence = clamp(number(message, "s") ?: 0.0, 0.0, 1e15).toLong()
+                spot.sent = clamp(number(message, "t") ?: 0.0, 0.0, 1e15)
                 LaptopMessage.Cursor(spot)
             }
             "cursorImg" -> {

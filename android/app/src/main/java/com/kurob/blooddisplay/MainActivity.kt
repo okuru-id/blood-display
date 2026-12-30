@@ -136,7 +136,21 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /**
+     * Banyak perangkat menurunkan refresh layarnya selama tidak disentuh, padahal di sini yang bergerak mouse
+     * laptop. Selama layar laptop tampil, yang diminta refresh tertinggi pada ukuran layar yang sekarang.
+     */
+    private fun askForFastDisplay(playing: Boolean) {
+        val display = window.decorView.display ?: return
+        val now = display.mode
+        val best = display.supportedModes
+            .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+            .maxByOrNull { it.refreshRate }
+        window.attributes = window.attributes.apply { preferredDisplayModeId = if (playing) best?.modeId ?: 0 else 0 }
+    }
+
     private fun applyImmersive(playing: Boolean) {
+        askForFastDisplay(playing)
         if (playing) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             @Suppress("DEPRECATION")

@@ -276,10 +276,10 @@ test "the bit rate follows the network" {
     assert !cable.look(s) && cable.bps == 40_000_000
 }
 
-test "cursor messages carry a number only when asked" {
+test "cursor messages carry a number and a time only when asked" {
     let c = CursorInfo { visible: 1, x: 10, y: 5 }
-    assert cursor_message(c, 100, 100, 0) == "{\"type\":\"cursor\",\"x\":0.10000,\"y\":0.05000,\"v\":1}"
-    assert cursor_message(c, 100, 100, 7).ends_with("\"v\":1,\"s\":7}")
+    assert cursor_message(c, 100, 100, 0, 5) == "{\"type\":\"cursor\",\"x\":0.10000,\"y\":0.05000,\"v\":1}"
+    assert cursor_message(c, 100, 100, 7, 12_345_678).ends_with("\"v\":1,\"s\":7,\"t\":12.3}")
 }
 
 test "addresses and Wi-Fi words" {

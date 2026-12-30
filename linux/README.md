@@ -86,7 +86,7 @@ laptop** di perangkat, lalu ketik kode 6 angka yang tampil di sana. Dari termina
 jendela, atau `blood-display forget`.
 
 Lewat kabel, Android menyambung lewat adb: laptop bicara langsung ke adb server di `127.0.0.1:5037` dan memasang forward dari port kosong
-pilihan adb ke soket app di Android (`localabstract:com.kurob.blooddisplay`, butuh app 0.2.0). Tidak ada `adb forward` manual yang perlu
+pilihan adb ke soket app di Android (`localabstract:com.kurob.blooddisplay`, butuh app 0.2.1). Tidak ada `adb forward` manual yang perlu
 dijalankan, tapi adb server-nya harus sudah berjalan: `adb devices` sekali menyalakannya.
 
 `run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad yang sudah dipasangkan (Bonjour). Selama memakai
@@ -160,7 +160,7 @@ Baris `capture:` menyebut jalur gambarnya. `GPU buffers` berarti GNOME cukup men
 menahan seluruh desktop selama itu. Paksa salah satu dengan `--capture gpu` atau `--capture memory`.
 
 Baris `ipad:` berasal dari app di iPad atau Android; `e2e50` adalah jeda dari layar sampai tampil. Dari Android ada juga `cur`, letak
-kursor yang sampai per detik, dan `cur95`, persentil ke-95 jeda antar letaknya: bandingkan dengan `cursor ... gap` di sisi laptop.
+kursor yang sampai per detik, dan `cur95`, persentil ke-95 jeda antar letaknya, serta `draw`, `held`, dan `miss`, cara app meratakannya: bandingkan dengan `cursor ... gap` di sisi laptop.
 
 ## Membangun dari sumber
 
@@ -221,7 +221,7 @@ dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi m
 
 App Android sudah dicoba di emulator dengan laptop tiruan: kabel lewat adb, video H.264, penunjuk, pindah antara kabel dan Wi-Fi, kursor
 UDP AES-GCM, dan sentuhan multitouch. Di perangkat Android sungguhan sudah tersambung lewat Wi-Fi, dengan kursor yang patah-patah di
-0.11.1; perbaikannya di 0.12.0 belum dicoba di sana. Laptopnya diuji dengan Android tiruan di balik adb server tiruan: pindah dua arah,
+0.11.1; perbaikannya di 0.12.1 belum dicoba di sana. Laptopnya diuji dengan Android tiruan di balik adb server tiruan: pindah dua arah,
 dan Android lain di kabel yang tidak boleh ikut terbawa.
 
 ## Lisensi

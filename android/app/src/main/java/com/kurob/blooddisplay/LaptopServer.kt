@@ -49,6 +49,9 @@ class LaptopServer(private val context: Context) {
     var onCursor: ((CursorSpot) -> Unit)? = null
     var onCursorPicture: ((CursorPicture) -> Unit)? = null
 
+    /** Diminta sekali tiap laporan: bagaimana penunjuk digambar sejak laporan sebelumnya. */
+    var onPointerDrawn: (() -> PointerSmoother.Drawn?)? = null
+
     /** Dipanggil dari antrean dekode saat gambar perlu didekode. Mengembalikan true bila berhasil. */
     var onDecodePicture: ((ByteArray, Double?, LaptopConnection) -> Boolean)? = null
 
@@ -514,6 +517,12 @@ class LaptopServer(private val context: Context) {
             report.udp = connection.cursorKey?.confirmed == true
             message.put("cur", rounded(report.pointers))
             report.pointerGap95?.let { message.put("cur95", rounded(it)) }
+            report.drawn = onPointerDrawn?.invoke()
+            report.drawn?.let {
+                message.put("draw", rounded(it.perSecond))
+                message.put("held", rounded(it.heldBack))
+                message.put("miss", rounded(it.missed * 100))
+            }
             connection.send(message)
             tell(Event.Report(report))
         }, 2, 2, TimeUnit.SECONDS)

@@ -87,6 +87,8 @@ pub struct CursorPath {
     /// How often the last place is still to be said again: a lost datagram at the end of a movement
     /// would leave the pointer short.
     echoes: u64
+    /// The time written on the last position.
+    told: u64
     /// Our app's key for these datagrams; empty = sent in the clear, as OpenDisplay takes them.
     key: Vec<u8>
     /// The cipher the pad seals with: ChaCha20-Poly1305 (iPad), AES-GCM (Android).
@@ -94,7 +96,7 @@ pub struct CursorPath {
 }
 
 pub fn CursorPath.new() -> CursorPath {
-    CursorPath { fd: -1, to: std.bytes.Bytes.new(), seq: 0, acked: false, first: 0, last: CursorInfo {}, last_at: 0, echoes: 0, key: [] }
+    CursorPath { fd: -1, to: std.bytes.Bytes.new(), seq: 0, acked: false, first: 0, last: CursorInfo {}, last_at: 0, echoes: 0, told: 0, key: [] }
 }
 
 /// Starts using the port that `h` offers, or stops when there is none. Beside an encrypted connection
@@ -153,12 +155,19 @@ pub fn sealed(key: Vec<u8>, count: u64, text: str, aes: bool = false) -> Option<
     .Some(move d)
 }
 
+/// The time to write on a position: GNOME's, so that a picture being encoded meanwhile does not count as
+/// a slow hand. Always later than the one before.
+priv fn CursorPath.moment(mut c: CursorPath, at: u64, now: u64) -> u64 {
+    c.told = std.num.max(if at == 0 { now } else { at }, c.told + 200_000)
+    c.told
+}
+
 /// Sends one position.
 pub fn CursorPath.send(mut c: CursorPath, mut link: Pipe, at: CursorInfo, w: u32, t: u32) needs { Posix } {
     let now = std.perf.now_ns()
     if c.fd >= 0 && !c.acked && c.first > 0 && now - c.first > 4_000_000_000 { c.close() }
     if c.fd >= 0 || c.seq > 0 { c.seq += 1 }
-    let text = cursor_message(at, w, t, c.seq)
+    let text = cursor_message(at, w, t, c.seq, c.moment(at.at_ns, now))
     if c.fd >= 0 {
         if c.first == 0 { c.first = now }
         c.post(mut link, text)
@@ -175,7 +184,7 @@ pub fn CursorPath.settle(mut c: CursorPath, mut link: Pipe, now: u64, w: u32, t:
     c.echoes -= 1
     c.last_at = now
     c.seq += 1
-    c.post(mut link, cursor_message(c.last, w, t, c.seq))
+    c.post(mut link, cursor_message(c.last, w, t, c.seq, c.moment(now, now)))
 }
 
 const NM: str = "org.freedesktop.NetworkManager"

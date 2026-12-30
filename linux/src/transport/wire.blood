@@ -205,9 +205,10 @@ pub fn fixed(v: f64, decimals: u64) -> str { std.text.fmt_f64_fixed(v, decimals)
 /// Milliseconds since 1970.
 pub fn wall_ms() -> f64 needs { std.sys.Clock } { std.time.wall_ns().to_f64() / 1_000_000.0 }
 
-/// `seq` numbers the message, so the iPad can drop one that a newer overtook; 0 = no number.
-pub fn cursor_message(c: CursorInfo, w: u32, h: u32, seq: u64) -> str {
-    let s = if seq > 0 { ",\"s\":$seq" } else { "" }
+/// `seq` numbers the message, so the iPad can drop one that a newer overtook; 0 = no number. A numbered
+/// one also says when the pointer was there, `now` in ns, so the Android app can undo uneven delivery.
+pub fn cursor_message(c: CursorInfo, w: u32, h: u32, seq: u64, now: u64) -> str {
+    let s = if seq > 0 { ",\"s\":$seq,\"t\":${fixed(now.to_f64() / 1.0e6, 1)}" } else { "" }
     if c.visible == 0 { return "{\"type\":\"cursor\",\"v\":0$s}" }
     let x = clamp01(c.x.to_f64() / w.to_f64())
     let y = clamp01(c.y.to_f64() / h.to_f64())

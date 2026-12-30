@@ -53,6 +53,7 @@
     <string name="delay_line">jeda %1$s, terburuk %2$s</string>
     <string name="decoding_line">dekode %1$s</string>
     <string name="pointer_line">kursor %1$s/dtk, jeda %2$s, terburuk %3$s</string>
+    <string name="drawn_line">digambar %1$s/dtk, ditahan %2$s, terlewat %3$s</string>
 
     <string name="log_opened">app dibuka, versi %1$s</string>
     <string name="log_stopped_without_notice">sebelumnya app berhenti tanpa pamit: crash, dipasang ulang, atau dihentikan Android</string>

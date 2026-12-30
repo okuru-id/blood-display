@@ -4,17 +4,17 @@
 
 Semua perubahan Blood Display yang terasa oleh pemakainya, versi terbaru di atas. Cara menulisnya ada di [AGENTS.md](AGENTS.md#menulis-changelog).
 
-## 0.12.0 (2026-12-30)
+## 0.12.1 (2026-12-30)
 
 Kursor di Android lebih halus, dan mencabut kabel tidak lagi menghentikan gambar. Perbarui program laptop dan app Android bersamaan.
 
 ### Perlu dilakukan
 
-- Pasang ulang app Android: lewat kabel, versi ini butuh app 0.2.0, dan app 0.2.0 butuh versi ini di laptop. Pasangan Wi-Fi tetap ada.
+- Pasang ulang app Android: lewat kabel, versi ini butuh app 0.2.1, dan app 0.2.1 butuh versi ini di laptop. Pasangan Wi-Fi tetap ada.
 
 ### Baru
 
-- Di Android, **Tampilkan angka saat tersambung** kini juga menyebut berapa letak kursor yang datang tiap detik, jeda di antaranya, dan apakah datangnya lewat UDP.
+- Di Android, **Tampilkan angka saat tersambung** kini juga menyebut berapa letak kursor yang datang tiap detik, jeda di antaranya, apakah datangnya lewat UDP, dan seberapa sering kursornya digambar.
 - `blood-display run --cable ID` mulai dengan satu perangkat di kabel dan boleh melanjutkan lewat Wi-Fi, seperti yang dilakukan jendela.
 
 ### Berubah
@@ -25,6 +25,8 @@ Kursor di Android lebih halus, dan mencabut kabel tidak lagi menghentikan gambar
 ### Diperbaiki
 
 - Kursor di Android bergerak tanpa menghitung ulang seluruh jendela di setiap langkah, dan radio Wi-Fi Android ditahan bangun selama layar laptop tampil. Keduanya bisa membuatnya patah-patah.
+- Lewat Wi-Fi, app Android meratakan gerakan kursor saat jaringan, atau laptop yang sedang menyandi gambar, mengantar letaknya bergerombol. Karena itu kursor mengikuti mouse paling banyak 50 ms lebih lambat, dan lebih cepat dari itu di jaringan yang tenang. Lewat kabel tidak ada yang ditahan.
+- Selama layar laptop tampil, Android diminta memakai refresh layar tertinggi. Banyak perangkat menurunkannya saat layarnya tidak disentuh.
 - Di Android, setiap gambar kini tampil begitu selesai didekode, tidak menunggu gambar berikutnya.
 - Saat kabel dicabut, perangkat yang sudah dipasangkan untuk Wi-Fi melanjutkan lewat Wi-Fi lagi kalau disambungkan dari jendela, dan kembali saat kabel dicolok. Ini berhenti bekerja sejak 0.11.0, dan sekarang berlaku juga untuk Android.
 - Dengan beberapa perangkat tersambung, masing-masing kembali sebagai dirinya sendiri: sambungan yang putus tidak lagi berlanjut di iPad atau Android lain.
@@ -36,7 +38,7 @@ Kursor di Android lebih halus, dan mencabut kabel tidak lagi menghentikan gambar
 
 ### Belum teruji
 
-- Kursor yang lebih halus, mencabut kabel, dan sambungan kabel yang baru sudah dicoba di emulator Android dan dengan perangkat tiruan, belum di Android atau iPad sungguhan.
+- Kursor yang diratakan, mencabut kabel, dan sambungan kabel yang baru sudah dicoba di emulator Android dan dengan perangkat tiruan, belum di Android atau iPad sungguhan.
 
 ## 0.11.1 (2026-12-30)
 

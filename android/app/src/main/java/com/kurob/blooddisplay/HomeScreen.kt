@@ -619,7 +619,15 @@ fun NumbersOverlay(report: StreamStats.Report?, model: StreamModel) {
                     ms(report.pointerGap95),
                 )
                 val way = if (report.udp) "$pointer, UDP" else pointer
-                listOf(speed, delay, decoding, way).joinToString("\n")
+                val drawn = report.drawn?.let {
+                    stringResource(
+                        R.string.drawn_line,
+                        "%.0f".format(it.perSecond),
+                        ms(it.heldBack),
+                        "%.0f%%".format(it.missed * 100),
+                    )
+                }
+                listOfNotNull(speed, delay, decoding, way, drawn).joinToString("\n")
             },
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = FontFamily.Monospace,
