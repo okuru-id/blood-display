@@ -32,4 +32,7 @@ Versi yang sudah terbit tidak bisa ditimpa. Naikkan versinya dan pakai tag baru.
 
 ## Nama lama
 
-Nama lamanya iPad Display. Yang masih memakai nama itu: repo ini, folder pengaturan `~/.config/ipad-display`, layanan Bonjour `_ipaddisplay._tcp`, dan nama target di Xcode.
+Nama lamanya iPad Display, dan alamat repo lamanya `okuru-id/ipad-display`. GitHub mengalihkan alamat lama ke repo ini selama
+tidak ada repo baru yang memakai nama itu, jadi jangan membuatnya lagi.
+
+Yang masih memakai nama lama: folder pengaturan `~/.config/ipad-display`, layanan Bonjour `_ipaddisplay._tcp`, dan nama target di Xcode.

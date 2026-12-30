@@ -9,8 +9,8 @@
 <p align="center">Jadikan iPad layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi.</p>
 
 <p align="center">
-  <a href="https://github.com/okuru-id/ipad-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/ipad-display?label=rilis" alt="Rilis terbaru"></a>
-  <a href="https://github.com/okuru-id/ipad-display/actions/workflows/ipad.yml"><img src="https://github.com/okuru-id/ipad-display/actions/workflows/ipad.yml/badge.svg?branch=main" alt="Status build dan uji app iPad"></a>
+  <a href="https://github.com/okuru-id/blood-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/blood-display?label=rilis" alt="Rilis terbaru"></a>
+  <a href="https://github.com/okuru-id/blood-display/actions/workflows/ipad.yml"><img src="https://github.com/okuru-id/blood-display/actions/workflows/ipad.yml/badge.svg?branch=main" alt="Status build dan uji app iPad"></a>
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@ Blood Display terdiri dari program di laptop dan app di iPad. Keduanya tersambun
 ### Di laptop
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/okuru-id/blood-display/main/install.sh | sh
 ```
 
 [Skrip itu](install.sh) mengunduh paket `.deb` dari rilis terbaru, mencocokkannya dengan `SHA256SUMS.txt`, lalu memasangnya dengan `apt`. Jalankan lagi untuk memperbarui.
@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.
 | | |
 |---|---|
 | `curl` belum ada | `sudo apt install curl` |
-| Memasang tanpa skrip | unduh `.deb` dari [Releases](https://github.com/okuru-id/ipad-display/releases/latest), lalu `sudo apt install ./blood-display_*_amd64.deb` |
+| Memasang tanpa skrip | unduh `.deb` dari [Releases](https://github.com/okuru-id/blood-display/releases/latest), lalu `sudo apt install ./blood-display_*_amd64.deb` |
 | Menghapus | `sudo apt remove blood-display` |
 
 ### Di iPad
@@ -77,7 +77,7 @@ Yang dibutuhkan: sertifikat development dalam `.p12`, dan profil `.mobileprovisi
 3. Unduh app dari rilis terbaru:
 
    ```sh
-   rilis=https://github.com/okuru-id/ipad-display/releases/latest/download
+   rilis=https://github.com/okuru-id/blood-display/releases/latest/download
    curl -fsSLO "$rilis/SHA256SUMS.txt"
    ipa=$(sed -n 's/.*  \(.*\.ipa\)$/\1/p' SHA256SUMS.txt)
    curl -fsSLO "$rilis/$ipa" && sha256sum -c --ignore-missing SHA256SUMS.txt

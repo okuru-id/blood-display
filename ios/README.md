@@ -67,7 +67,7 @@ Jangan nyalakan di repo publik tanpa izin pemilik tim Apple. Profil di dalam app
 Yang dibutuhkan kalau dinyalakan: secrets `IOS_P12` dan `IOS_PROFILE` (base64), `IOS_P12_PASSWORD`, dan variabel `TERBITKAN_RILIS`. Tautannya:
 
 ```
-itms-services://?action=download-manifest&url=https://github.com/okuru-id/ipad-display/releases/download/ios/manifest.plist
+itms-services://?action=download-manifest&url=https://github.com/okuru-id/blood-display/releases/download/ios/manifest.plist
 ```
 
 ## Membaca crash

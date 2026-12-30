@@ -6,7 +6,7 @@
 # .pem), atau satu .p12. Kalau dua-duanya ada, .key dipakai karena tidak perlu password.
 set -euo pipefail
 
-repo=okuru-id/ipad-display
+repo=okuru-id/blood-display
 keys=${1:?"Pakai: scripts/pasang.sh FOLDER_KUNCI"}
 
 for tool in gh openssl zsign pymobiledevice3; do

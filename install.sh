@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs Blood Display on the laptop, from the latest release:
-#   curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/okuru-id/blood-display/main/install.sh | sh
 # Everything is in a function, so that a download cut off halfway runs nothing.
 set -eu
 
@@ -10,7 +10,7 @@ fail() {
 }
 
 install() {
-    releases=https://github.com/okuru-id/ipad-display/releases
+    releases=https://github.com/okuru-id/blood-display/releases
 
     [ "$(uname -s)" = Linux ] || fail "this program is for Linux laptops. The README says how to install on the iPad."
     codename=$(. /etc/os-release 2>/dev/null && echo "${UBUNTU_CODENAME:-}") || codename=
@@ -46,7 +46,7 @@ install() {
     echo
     echo "Done. Open Blood Display from the app menu."
     echo "If an older version is still running, choose Keluar (quit) in its tray icon first."
-    echo "The iPad app is installed separately: https://github.com/okuru-id/ipad-display#on-the-ipad"
+    echo "The iPad app is installed separately: https://github.com/okuru-id/blood-display#on-the-ipad"
 }
 
 install

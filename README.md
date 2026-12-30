@@ -9,8 +9,8 @@
 <p align="center">Turn an iPad into a second screen for your Linux laptop, over the cable or encrypted Wi-Fi.</p>
 
 <p align="center">
-  <a href="https://github.com/okuru-id/ipad-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/ipad-display?label=release" alt="Latest release"></a>
-  <a href="https://github.com/okuru-id/ipad-display/actions/workflows/ipad.yml"><img src="https://github.com/okuru-id/ipad-display/actions/workflows/ipad.yml/badge.svg?branch=main" alt="iPad app build and test status"></a>
+  <a href="https://github.com/okuru-id/blood-display/releases/latest"><img src="https://img.shields.io/github/v/release/okuru-id/blood-display?label=release" alt="Latest release"></a>
+  <a href="https://github.com/okuru-id/blood-display/actions/workflows/ipad.yml"><img src="https://github.com/okuru-id/blood-display/actions/workflows/ipad.yml/badge.svg?branch=main" alt="iPad app build and test status"></a>
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@ Blood Display is a program on the laptop and an app on the iPad. The two connect
 ### On the laptop
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/okuru-id/blood-display/main/install.sh | sh
 ```
 
 [The script](install.sh) downloads the `.deb` package from the latest release, checks it against `SHA256SUMS.txt`, and installs it with `apt`. Run it again to update.
@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.
 | | |
 |---|---|
 | `curl` is missing | `sudo apt install curl` |
-| Install without the script | download the `.deb` from [Releases](https://github.com/okuru-id/ipad-display/releases/latest), then `sudo apt install ./blood-display_*_amd64.deb` |
+| Install without the script | download the `.deb` from [Releases](https://github.com/okuru-id/blood-display/releases/latest), then `sudo apt install ./blood-display_*_amd64.deb` |
 | Remove | `sudo apt remove blood-display` |
 
 ### On the iPad
@@ -77,7 +77,7 @@ You need a development certificate as a `.p12` file, and a `.mobileprovision` pr
 3. Download the app from the latest release:
 
    ```sh
-   release=https://github.com/okuru-id/ipad-display/releases/latest/download
+   release=https://github.com/okuru-id/blood-display/releases/latest/download
    curl -fsSLO "$release/SHA256SUMS.txt"
    ipa=$(sed -n 's/.*  \(.*\.ipa\)$/\1/p' SHA256SUMS.txt)
    curl -fsSLO "$release/$ipa" && sha256sum -c --ignore-missing SHA256SUMS.txt
