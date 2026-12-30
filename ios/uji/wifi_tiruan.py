@@ -33,7 +33,7 @@ class Certificate:
         subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", self.key], check=True)
         public = subprocess.run(["openssl", "ec", "-in", self.key, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
         algorithm = der(0x30, bytes.fromhex("06082a8648ce3d040302"))
-        who = der(0x30, der(0x31, der(0x30, bytes.fromhex("0603550403"), der(0x0C, b"iPad Display"))))
+        who = der(0x30, der(0x31, der(0x30, bytes.fromhex("0603550403"), der(0x0C, b"Blood Display"))))
         serial = der(2, bytes([0x40]) + os.urandom(15))
         body = der(0x30, der(0xA0, der(2, b"\2")), serial, algorithm, who,
                    der(0x30, der(0x17, b"261201000000Z"), der(0x18, b"20510101000000Z")), who, public)

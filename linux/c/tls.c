@@ -71,7 +71,7 @@ int32_t od_tls_make(const char *dir, const char *name)
     BIGNUM *n = BN_bin2bn(serial, sizeof serial, NULL);
     X509_NAME *who = X509_get_subject_name(x);
     int made = n && BN_to_ASN1_INTEGER(n, X509_get_serialNumber(x)) && X509_set_version(x, X509_VERSION_3) &&
-               X509_NAME_add_entry_by_txt(who, "CN", MBSTRING_ASC, (const uint8_t *)"iPad Display", -1, -1, 0) &&
+               X509_NAME_add_entry_by_txt(who, "CN", MBSTRING_ASC, (const uint8_t *)"Blood Display", -1, -1, 0) &&
                X509_set_issuer_name(x, who) && X509_gmtime_adj(X509_getm_notBefore(x), -86400) &&
                X509_gmtime_adj(X509_getm_notAfter(x), 9000L * 86400) && X509_set_pubkey(x, key) &&
                X509_sign(x, key, EVP_sha256()) && PEM_write_bio_PrivateKey(b, key, NULL, NULL, 0, NULL, NULL) &&

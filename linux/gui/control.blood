@@ -79,7 +79,7 @@ pub fn build_control(parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
 
     let hero = Gtk.box(1, 8)
     Gtk.css(hero, c("hero"))
-    let icon = Gtk.image(c("ipad-display-control"))
+    let icon = Gtk.image(c("blood-display-control"))
     Gtk.image_size(icon, 96)
     let title = Gtk.label(c(""))
     Gtk.css(title, c("title-2"))

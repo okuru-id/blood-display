@@ -74,7 +74,7 @@ Buka Blood Display di iPad dan di laptop, colok kabel, lalu tekan **Sambungkan**
 
 Kedua folder adalah program terpisah. Lisensi `linux/` tidak berlaku untuk `ios/`.
 
-Nama lamanya iPad Display. Beberapa nama di dalamnya sengaja tetap, supaya iPad yang sudah dipasangkan dan pengaturannya tidak hilang: bundle id app, folder `~/.config/ipad-display`, layanan Bonjour `_ipaddisplay._tcp`, dan nama di sertifikat Wi-Fi.
+Nama lamanya iPad Display. Yang masih memakai nama itu: repo ini, folder pengaturan `~/.config/ipad-display`, layanan Bonjour `_ipaddisplay._tcp`, dan nama target di Xcode.
 
 ## Membuat rilis
 

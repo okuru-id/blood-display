@@ -112,7 +112,7 @@ pub extern service Gtk {
 
 const CENTER: i32 = 3
 
-const APP_ID: str = "local.ipaddisplay.App"
+const APP_ID: str = "local.blooddisplay.App"
 
 /// A NUL-terminated copy for C. A NUL inside would cut the text, so it becomes a space.
 fn c(s: str) -> Vec<u8> {
@@ -364,7 +364,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     Gui.css(c(CSS))
     let window = Gtk.window(Gui.app())
     Gtk.title(window, c("Blood Display"))
-    Gtk.icon_name(window, c("ipad-display"))
+    Gtk.icon_name(window, c("blood-display"))
     Gtk.size(window, 420, 720)
     Gui.on_close(window)
 
@@ -379,7 +379,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
 
     let hero = Gtk.box(1, 8)
     Gtk.css(hero, c("hero"))
-    let icon = Gtk.image(c("ipad-display"))
+    let icon = Gtk.image(c("blood-display"))
     Gtk.image_size(icon, 96)
     let title = Gtk.label(c(""))
     Gtk.css(title, c("title-2"))
@@ -720,7 +720,7 @@ priv fn App.show_tray(a: App) needs { Gui } {
     let status = a.status()
     let on = a.phase == .Live || a.control.state == .Ready || a.control.state == .There
     let last = if a.last is .Some(p) { if p.name.is_empty() { "iPad" } else { p.name.clone() } } else { "" }
-    Gui.tray(c(if on { "ipad-display-on-symbolic" } else { "ipad-display-symbolic" }), c("Blood Display: $status"),
+    Gui.tray(c(if on { "blood-display-on-symbolic" } else { "blood-display-symbolic" }), c("Blood Display: $status"),
         c(tray_menu(status, a.phase != .Idle, a.control.state != .Off, last, !a.control.pad.is_empty())))
 }
 

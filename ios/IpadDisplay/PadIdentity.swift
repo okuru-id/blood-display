@@ -15,9 +15,9 @@ struct PadIdentity {
         var text: String { "Wi-Fi tidak bisa disiapkan (\(step), kode \(code))." }
     }
 
-    // Nama lama sengaja tetap: load() mencari sertifikat dengan nama ini, jadi laptop yang sudah dipasangkan tetap dikenal.
-    private static let name = "iPad Display"
-    private static let tag = Data("com.kurob.ipaddisplay.wifi".utf8)
+    // load() mencari sertifikat dengan nama ini: mengubahnya membuat semua laptop harus dipasangkan ulang.
+    private static let name = "Blood Display"
+    private static let tag = Data("com.kurob.blooddisplay.wifi".utf8)
 
     static func fingerprint(_ certificate: Data) -> Data { Data(SHA256.hash(data: certificate)) }
 

@@ -93,7 +93,7 @@ jobs:
           xcrun simctl boot "$udid"
           xcrun simctl bootstatus "$udid" -b >/dev/null
           python3 -u uji/uji_simulator.py "$udid" out/Build/Products/Release-iphonesimulator/IpadDisplay.app || {
-            xcrun simctl spawn "$udid" log show --last 5m --style compact --predicate 'subsystem == "com.kurob.ipaddisplay"' | tail -80
+            xcrun simctl spawn "$udid" log show --last 5m --style compact --predicate 'subsystem == "com.kurob.blooddisplay"' | tail -80
             find ~/Library/Logs/DiagnosticReports -name 'IpadDisplay*' -exec head -c 6000 {} \; || true
             exit 1
           }
@@ -102,7 +102,7 @@ jobs:
         run: |
           python3 uji/wifi_tiruan.py
           OPENSSL_CONF=$PWD/uji/openssl.cnf python3 -u uji/uji_wifi.py "$UDID" out/Build/Products/Release-iphonesimulator/IpadDisplay.app || {
-            xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'subsystem == "com.kurob.ipaddisplay"' | tail -80
+            xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'subsystem == "com.kurob.blooddisplay"' | tail -80
             exit 1
           }
       - name: Uji menyentuh layar
@@ -111,7 +111,7 @@ jobs:
           python3 -u uji/uji_sentuhan.py "$UDID" xcodebuild test-without-building -project IpadDisplay.xcodeproj \
             -scheme IpadDisplay -configuration Release -destination "id=$UDID" -derivedDataPath out \
             ONLY_ACTIVE_ARCH=NO ARCHS=arm64 -only-testing:UjiSentuhan/UjiSentuhan/testIsyarat || {
-            xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'subsystem == "com.kurob.ipaddisplay"' | tail -40
+            xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'subsystem == "com.kurob.blooddisplay"' | tail -40
             exit 1
           }
       - name: Uji halaman pemasangan

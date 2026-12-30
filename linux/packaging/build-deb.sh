@@ -16,10 +16,10 @@ install -Dm755 blood-display "$root/usr/bin/blood-display"
 install -Dm755 gui/blood-display-gui "$root/usr/bin/blood-display-gui"
 install -Dm755 control/ipad-control "$root/usr/bin/ipad-control"
 strip --strip-unneeded "$root"/usr/bin/*
-install -Dm644 packaging/desktop/local.ipaddisplay.App.desktop "$root/usr/share/applications/local.ipaddisplay.App.desktop"
+install -Dm644 packaging/desktop/local.blooddisplay.App.desktop "$root/usr/share/applications/local.blooddisplay.App.desktop"
 icons=$root/usr/share/icons/hicolor
 mkdir -p "$icons/scalable/apps" "$icons/symbolic/apps"
-install -m644 packaging/desktop/ipad-display.svg packaging/desktop/ipad-display-control.svg "$icons/scalable/apps"
+install -m644 packaging/desktop/blood-display.svg packaging/desktop/blood-display-control.svg "$icons/scalable/apps"
 install -m644 packaging/desktop/*-symbolic.svg "$icons/symbolic/apps"
 install -Dm644 packaging/blood-display.1 "$root/usr/share/man/man1/blood-display.1"
 ln -s blood-display.1.gz "$root/usr/share/man/man1/blood-display-gui.1.gz"

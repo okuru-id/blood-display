@@ -23,7 +23,7 @@ def close(m, x, y):
     return m is not None and abs(m["x"] - x) < 0.02 and abs(m["y"] - y) < 0.02
 
 
-subprocess.run(["xcrun", "simctl", "terminate", sys.argv[1], "com.kurob.ipaddisplay"], capture_output=True)
+subprocess.run(["xcrun", "simctl", "terminate", sys.argv[1], "com.kurob.blooddisplay"], capture_output=True)
 time.sleep(1)
 test = subprocess.Popen(sys.argv[2:], stdout=open("/tmp/ujisentuhan.log", "w"), stderr=subprocess.STDOUT)
 laptop = Laptop(180)

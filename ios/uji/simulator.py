@@ -7,7 +7,7 @@ import sys
 import zlib
 
 UDID, APP = sys.argv[1], sys.argv[2]
-BUNDLE = "com.kurob.ipaddisplay"
+BUNDLE = "com.kurob.blooddisplay"
 RED, GREEN, BLUE, WHITE = (224, 32, 32), (32, 192, 32), (32, 64, 224), (240, 240, 240)
 MAGENTA = (255, 0, 255)
 failures = []

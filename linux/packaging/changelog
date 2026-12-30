@@ -2,8 +2,9 @@ blood-display (0.8.0) resolute; urgency=medium
 
   * New name: Blood Display, formerly iPad Display. The commands are now
     blood-display and blood-display-gui; the package replaces ipad-display.
-  * Paired iPads and settings are kept: they stay in ~/.config/ipad-display, and
-    the messages to the iPad are unchanged, so either side may be updated first.
+  * Settings stay in ~/.config/ipad-display, and the messages to the iPad are
+    unchanged. The iPad app has a new bundle id: remove iPad Display from the
+    iPad and pair Blood Display once for Wi-Fi.
 
  -- blood-display <noreply@localhost>  Wed, 30 Dec 2026 01:20:00 +0000
 

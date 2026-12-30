@@ -7,7 +7,7 @@ set -euo pipefail
 umask 077
 
 ipa=$1 out=$2 base_url=$3
-bundle=com.kurob.ipaddisplay
+bundle=com.kurob.blooddisplay
 : "${IOS_P12:?}" "${IOS_P12_PASSWORD:?}" "${IOS_PROFILE:?}"
 
 work=$(mktemp -d)

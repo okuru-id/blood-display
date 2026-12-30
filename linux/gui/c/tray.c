@@ -187,7 +187,7 @@ static GVariant *on_get(GDBusConnection *c, const char *who, const char *path, c
     if (!strcmp(name, "Category"))
         return g_variant_new_string("Hardware");
     if (!strcmp(name, "Id"))
-        return g_variant_new_string("ipad-display");
+        return g_variant_new_string("blood-display");
     if (!strcmp(name, "Status"))
         return g_variant_new_string("Active");
     if (!strcmp(name, "WindowId"))

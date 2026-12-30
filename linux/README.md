@@ -24,8 +24,9 @@ Untuk Ubuntu 26.04 dengan GNOME (Wayland):
 sudo apt install ./blood-display_0.8.0_amd64.deb
 ```
 
-Paket ini menggantikan paket `ipad-display` (nama lamanya) dan `ipad-control`; iPad yang sudah dipasangkan tetap terpasang. Pilih
-**Keluar** di ikon tray sebelum memperbarui, supaya program lama tidak tertinggal berjalan.
+Paket ini menggantikan paket `ipad-display` (nama lamanya) dan `ipad-control`; pengaturan dan iPad untuk
+**Kendali iPad** tetap ada. App iPad Blood Display adalah app baru, jadi hapus app iPad Display di iPad dan pasangkan Wi-Fi-nya sekali
+lagi. Pilih **Keluar** di ikon tray sebelum memperbarui, supaya program lama tidak tertinggal berjalan.
 
 Buka **Blood Display** dari menu aplikasi, lalu tekan **Sambungkan** di iPad yang ketemu, atau pindah ke **Kendali iPad**.
 Hanya satu mode yang jalan pada satu waktu. Menutup jendela meninggalkan ikonnya di system tray: dari sana kamu bisa

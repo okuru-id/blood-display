@@ -16,7 +16,7 @@ Bentuk data (panjang 4 byte big-endian, lalu isi) dan semua pesan yang sudah ada
 
 - **TLS 1.3 saja.** iPad server, laptop klien. Tanpa resumption, tiket, dan early data.
 - **Dua-duanya wajib menunjukkan sertifikat** yang ditandatangani sendiri, kunci P-256, dibuat sekali dan
-  disimpan. Laptop: `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 9000 -subj "/CN=iPad Display"`
+  disimpan. Laptop: `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 9000 -subj "/CN=Blood Display"`
   atau setaranya, berkas kunci mode 0600.
 - Nama, masa berlaku, dan penerbit **tidak** diperiksa. Yang diperiksa hanya **sidik**: SHA-256 dari sertifikat DER.
 - Laptop memeriksa sidik iPad sesudah jabat tangan dan **sebelum mengirim apa pun**. Kalau `id`-nya dikenal
