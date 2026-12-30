@@ -4,13 +4,13 @@ btvirt -L -l2 >/tmp/btvirt.log 2>&1 &
 modprobe hid-generic; modprobe usbhid; sleep 1.5
 /usr/libexec/bluetooth/bluetoothd -n -d >/w/btd.log 2>&1 &
 sleep 2
-cd /w/ipad-control
+cd /w/blood-control
 cat > /tmp/user.sh <<'U'
 export HOME=/home/tester XDG_RUNTIME_DIR=/run/user/1000 XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 GSETTINGS_BACKEND=memory
 pipewire >/dev/null 2>&1 & wireplumber >/dev/null 2>&1 &
 mutter --headless --wayland --no-x11 --virtual-monitor 1920x1080 >/tmp/mutter.log 2>&1 &
 until gdbus call --session -d org.gnome.Mutter.InputCapture -o /org/gnome/Mutter/InputCapture -m org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; do sleep 0.3; done
-./ipad-control run --adapter hci0 --name Laptop-Uji < /tmp/in > /tmp/run.txt 2>&1 & r=$!
+./blood-control run --adapter hci0 --name Laptop-Uji < /tmp/in > /tmp/run.txt 2>&1 & r=$!
 until grep -q "push the pointer" /tmp/run.txt; do sleep 0.3; done
 sleep 1
 python3 tests/hand.py at:1000,500 0.3 move:20,0,110 0.8 move:5,3,40 0.5 down:29 tap:46 up:29 tap:115 btn:272:1 move:4,4,10 btn:272:0 0.3 wheel:1 0.2 scroll:0,25 0.3 move:-10,0,100 0.5

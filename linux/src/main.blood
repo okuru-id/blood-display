@@ -3,7 +3,7 @@
 /// SPDX-License-Identifier: GPL-3.0-only
 namespace ipad_display
 
-const USAGE: str = "blood-display 0.11.1: use an iPad or Android as a second GNOME screen
+const USAGE: str = "blood-display 0.12.0: use an iPad or Android as a second GNOME screen
 
 The iPad runs our app Blood Display, over the cable or over Wi-Fi. For Wi-Fi, pair it once.
 
@@ -15,6 +15,8 @@ The iPad runs our app Blood Display, over the cable or over Wi-Fi. For Wi-Fi, pa
 
 options for run:
   --usb               only over the cable
+  --cable ID          start with this device on the cable, and go on over Wi-Fi when the
+                      cable comes off; its ID is in 'blood-display list', any: the first
   --wifi              only over the network, even with the cable in
   --ipad NAME         which iPad on the network, by part of its name
   --host ADDRESS      over the network to this IPv4 address, without looking for it;
@@ -53,6 +55,10 @@ pub fn parse_options(args: Vec<str>) -> Options fails { Trouble } {
         i += 1
         match a {
             "--host" => o.host = move v,
+            "--cable" => {
+                o.via = "cable"
+                o.cable = if v == "any" { "" } else { move v }
+            }
             "--ipad" => o.ipad = move v,
             "--pacing" => o.pacing = one_of(a, v, ["even", "gap"])?,
             "--position" => o.position = one_of(a, v, ["auto", "left", "right"])?,
@@ -117,7 +123,7 @@ priv fn connect_host(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Std
 }
 
 priv fn connect_named_cable(o: Options, quiet: bool, ipad_try: Result<Vec<UsbDevice>, Trouble>, androids: Vec<str>) -> Pipe needs { Posix, std.sys.Stdio } fails { Trouble } {
-    let want = o.ipad.clone()
+    let want = if o.cable.is_empty() { o.ipad.clone() } else { o.cable.clone() }
     if ipad_try is .Ok(devices) {
         for d in devices {
             if d.udid == want {
@@ -132,8 +138,13 @@ priv fn connect_named_cable(o: Options, quiet: bool, ipad_try: Result<Vec<UsbDev
             return adb_connect_serial(s)?
         }
     }
-    fail Trouble.new("no device '$want' on the cable")
+    // A stuck usbmuxd hides the iPad, and says what to do about it.
+    if ipad_try is .Err(e) && e.what.contains("does not answer") { fail Trouble.new(e.what.clone()) }
+    fail Trouble.new("$UNPLUGGED: $want")
 }
+
+/// The window matches on this.
+const UNPLUGGED: str = "the device is not on the cable"
 
 priv fn connect_any_cable(o: Options, quiet: bool, ipad_try: Result<Vec<UsbDevice>, Trouble>, androids: Vec<str>) -> Pipe needs { Posix, std.sys.Stdio } fails { Trouble } {
     match ipad_try {
@@ -158,7 +169,7 @@ priv fn connect_any_cable(o: Options, quiet: bool, ipad_try: Result<Vec<UsbDevic
 priv fn connect_cable(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio } fails { Trouble } {
     let ipad_try = try usb_devices(o.usbmuxd)
     let androids = adb_serials()
-    if !o.ipad.is_empty() {
+    if !o.cable.is_empty() || (o.via != "cable" && !o.ipad.is_empty()) {
         connect_named_cable(o, quiet, ipad_try, androids)?
     } else {
         connect_any_cable(o, quiet, ipad_try, androids)?
@@ -170,10 +181,12 @@ priv fn with_cable_note(cable: str, message: str) -> str {
 }
 
 priv fn connect_wifi(o: Options, quiet: bool, cable: str) -> Pipe needs { Posix, std.sys.Stdio, std.sys.Fs } fails { Trouble } {
-    let pads = find_pads(o.ipad, 3000) catch { e => { fail Trouble.new(with_cable_note(cable, e.what)) } }
+    // A device that is known by its id is not looked for by name.
+    let name = if o.same.is_empty() { o.ipad.clone() } else { "" }
+    let pads = find_pads(name, 3000) catch { e => { fail Trouble.new(with_cable_note(cable, e.what)) } }
     let known = known_pads(o.keys)
     let .Some(pad) = choose_pad(pads, o, known) else {
-        let what = if o.ipad.is_empty() { "no iPad found on the network" } else { "no iPad called '${o.ipad}' found on the network" }
+        let what = if name.is_empty() { "no iPad found on the network" } else { "no iPad called '$name' found on the network" }
         fail Trouble.new("${with_cable_note(cable, what)}: open Blood Display on it, with Wi-Fi on in the app and on the same network, or give the address with --host")
     }
     if pad.ours && !known_id(known, pad.id) { fail Trouble.new(NOT_PAIRED) }
@@ -190,8 +203,12 @@ pub fn connect(o: Options, quiet: bool) -> Pipe needs { Posix, std.sys.Stdio, st
         match move got {
             .Ok(p) => { return move p }
             .Err(e) => {
-                if o.via == "usb" { fail e }
+                // Which device it is has to be known before Wi-Fi can take the cable's place.
+                if o.via == "usb" || (o.via == "cable" && o.same.is_empty()) { fail e }
                 cable = e.what.clone()
+                if o.via == "cable" && !known_id(known_pads(o.keys), o.same) {
+                    fail Trouble.new(if cable.contains(UNPLUGGED) { with_cable_note(cable, NOT_PAIRED) } else { cable })
+                }
             }
         }
     }
@@ -209,7 +226,7 @@ pub fn choose_pad(pads: Vec<Pad>, o: Options, known: Vec<Known>) -> Option<Pad> 
             if mine == rank && (o.same.is_empty() || (p.ours && p.id == o.same)) { best.push(p.clone()) }
         }
     }
-    pick_pad(best, o.ipad)
+    pick_pad(best, if o.same.is_empty() { o.ipad } else { "" })
 }
 
 /// Connects and waits for the iPad to introduce itself.
@@ -223,16 +240,29 @@ pub fn greet(o: Options, quiet: bool) -> (Pipe, Hello) needs { Posix, std.sys.St
             fail e
         }
     }
+    // The first device on a cable may be another one than the one to come back to.
+    let who = Who { id: o.same.clone(), cable: o.cable.clone() }
+    if p.peer.is_empty() && !who.is_it(p, hello) {
+        p.close()
+        if o.via == "usb" { fail Trouble.new("another device is on the cable") }
+        let radio = o.clone()
+        radio.via = "wifi"
+        return greet(radio, quiet)?
+    }
     (move p, move hello)
 }
+
+/// Whether the options name one device, so that every new session has to be with the same one.
+priv fn sticks(o: Options) -> bool { o.via == "cable" || !o.ipad.is_empty() }
 
 /// Sessions one after another until the time is up or something here is broken.
 priv fn run(move o: Options) needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { Trouble } {
     let stop_at = if o.seconds > 0 { std.perf.now_ns() + o.seconds * 1_000_000_000 } else { 0 }
     let address = bus_address()
     let told = ""
+    let who = Who {}
     while stop_at == 0 || std.perf.now_ns() < stop_at {
-        let linked = try greet(o, !told.is_empty())
+        let linked = try greet(if sticks(o) { same_device(o, who) } else { o.clone() }, !told.is_empty())
         match move linked {
             .Err(e) => {
                 if e.what != told { say("waiting: ${e.what}") }
@@ -243,11 +273,12 @@ priv fn run(move o: Options) needs { Posix, Stop, Pw, Av, AvField, std.sys.Stdio
             .Ok(both) => {
                 let (p, first) = move both
                 told = ""
+                if !sticks(o) { who = Who {} }
                 if !p.peer.is_empty() && wifi_note(SYSTEM_BUS) is .Some(note) { say("wifi: $note") }
                 let hello = move first
                 let why = "time is up"
                 while true {
-                    match move run_screen(mut p, hello, o, address, stop_at)? {
+                    match move run_screen(mut p, hello, o, mut who, address, stop_at)? {
                         .Resized(n) => {
                             say("screen: the iPad's picture changed size, rebuilding")
                             hello = move n

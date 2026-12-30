@@ -82,6 +82,10 @@ pub struct Pipe {
     pub tls: u64 = 0
     /// The id of the iPad at the other end, when it runs our app on Wi-Fi.
     pub pad: str = ""
+    /// Which device this is on the cable: an iPad's UDID or an Android's serial.
+    pub cable: str = ""
+    /// The cable leads to an Android, through adb.
+    pub adb: bool = false
     /// Cursor datagrams sealed so far. It lives as long as their key does, for no number may come twice.
     pub sealed: u64 = 0
 }

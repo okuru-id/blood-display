@@ -1,16 +1,16 @@
 package com.kurob.blooddisplay
 
 import android.content.res.Resources
+import android.net.LocalSocket
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.Socket
 import java.security.cert.X509Certificate
 import javax.net.ssl.SSLSocket
 
 /**
  * Jalan data ke satu laptop. Pembacaan menunggu di utas pemanggilnya.
  * Pasangan `Transport` di iOS — di sana kabel adalah soket mentah ke usbmuxd; di Android kabel
- * adalah forward adb dari laptop ke port yang sama di perangkat ini.
+ * adalah forward adb dari laptop ke soket `Wire.CABLE` di perangkat ini.
  */
 interface Transport : AutoCloseable {
     /** Kenapa pembacaan terakhir berhenti. */
@@ -31,8 +31,8 @@ interface Transport : AutoCloseable {
     fun release()
 }
 
-/** Kabel: soket TCP biasa. Di perangkat sungguhan ini ujung dari `adb forward tcp:9000 tcp:9000`. */
-class CableTransport(private val socket: Socket) : Transport {
+/** Kabel: ujung dari `adb forward tcp:PORT localabstract:com.kurob.blooddisplay`. */
+class CableTransport(private val socket: LocalSocket) : Transport {
     @Volatile
     private var endReason = ""
 
@@ -47,8 +47,8 @@ class CableTransport(private val socket: Socket) : Transport {
             }
         }
 
-    private val input: InputStream = socket.getInputStream()
-    private val output: OutputStream = socket.getOutputStream()
+    private val input: InputStream = socket.inputStream
+    private val output: OutputStream = socket.outputStream
 
     override fun read(count: Int): ByteArray? {
         val data = ByteArray(count)
@@ -63,11 +63,15 @@ class CableTransport(private val socket: Socket) : Transport {
                 if (n == 0) continue
                 got += n
             }
-        } catch (e: java.net.SocketTimeoutException) {
-            endReason = "the laptop was silent for $patienceSeconds seconds"
-            return null
         } catch (e: Exception) {
-            endReason = "the connection broke: ${e.message}"
+            // LocalSocket melaporkan waktu habis sebagai EAGAIN, bukan SocketTimeoutException.
+            val silent = e.message?.contains("Try again", ignoreCase = true) == true ||
+                e.message?.contains("EAGAIN") == true
+            endReason = if (silent) {
+                "the laptop was silent for $patienceSeconds seconds"
+            } else {
+                "the connection broke: ${e.message}"
+            }
             return null
         }
         return data
@@ -80,10 +84,8 @@ class CableTransport(private val socket: Socket) : Transport {
                 output.flush()
             }
         } catch (_: Exception) {
-            try {
-                socket.close()
-            } catch (_: Exception) {
-            }
+            // Membangunkan pembacanya, yang lalu menutup soketnya: close() saja tidak membangunkannya.
+            finish()
         }
     }
 

@@ -183,22 +183,57 @@ test "the adb server's devices are read" {
 }
 
 test "existing adb forward ports are reused" {
-    let list = "RR8N205B17Y tcp:19000 tcp:9000\nRR8N205B17Y tcp:19001 tcp:9001\nother tcp:9000 tcp:9000\n"
-    assert adb_forwarded_port(list, "RR8N205B17Y", 9000) == 19000
-    assert adb_forwarded_port(list, "RR8N205B17Y", 9001) == 19001
-    assert adb_forwarded_port(list, "other", 9000) == 9000
-    assert adb_forwarded_port(list, "missing", 9000) == 0
-    assert adb_forwarded_port("", "RR8N205B17Y", 9000) == 0
+    let list = "RR8N205B17Y tcp:19000 tcp:9000\nRR8N205B17Y tcp:19001 $ADB_SOCKET\nother tcp:9000 $ADB_SOCKET\n"
+    assert adb_forwarded_port(list, "RR8N205B17Y", ADB_SOCKET) == 19001
+    assert adb_forwarded_port(list, "other", ADB_SOCKET) == 9000
+    assert adb_forwarded_port(list, "missing", ADB_SOCKET) == 0
+    assert adb_forwarded_port("", "RR8N205B17Y", ADB_SOCKET) == 0
+}
+
+test "a cable that was plugged in is recognised" {
+    let news = Pipe.none()
+    // The first list is old by the time the second one is here.
+    news.inb.push_str("OKAY000fPHONE-A\tdevice\n0000")
+    assert adb_seen(mut news, "", []) is .None
+    news.inb.push_str("001fPHONE-A\toffline\nPHONE-B\tdevice\n")
+    assert adb_seen(mut news, "", []) == .Some("PHONE-B")
+    news.inb.push_str("001ePHONE-A\tdevice\nPHONE-B\tdevice\n")
+    assert adb_seen(mut news, "PHONE-B", ["PHONE-B"]) == .Some("PHONE-B")
+    news.inb.push_str("001ePHONE-A\tdevice\nPHONE-B\tdevice\n00")
+    assert adb_seen(mut news, "", ["PHONE-A"]) == .Some("PHONE-B")
+    assert news.inb.len() == 2
+    assert !cable_fits("A", "B", []) && cable_fits("A", "", ["B"]) && !cable_fits("A", "", ["A"])
+}
+
+test "a session stays with its own device" {
+    let cable = Pipe.none()
+    cable.cable = "UDID-1"
+    let who = Who {}
+    assert who.is_it(cable, Hello {})
+    who.learn(cable, Hello { id: "aa" })
+    assert who.id == "aa" && who.cable == "UDID-1"
+    // On the cable the name is the proof, also after the app was installed anew.
+    assert who.is_it(cable, Hello { id: "bb" })
+    let other = Pipe.none()
+    other.cable = "UDID-2"
+    assert !who.is_it(other, Hello { id: "aa" })
+    // Begun on Wi-Fi: only the id tells which cable is the right one.
+    let radio = Who { id: "aa" }
+    assert radio.is_it(other, Hello { id: "aa" }) && !radio.is_it(other, Hello { id: "bb" }) && !radio.is_it(other, Hello {})
+    let o = same_device(Options { via: "cable", ipad: "x" }, who)
+    assert o.same == "aa" && o.cable == "UDID-1" && roams(o) && !roams(Options { via: "usb" }) && !roams(Options { via: "wifi" })
+    let asked = parse_options(["--cable", "UDID-1"])?
+    assert asked.via == "cable" && asked.cable == "UDID-1"
+    assert (parse_options(["--cable", "any"])?).cable == ""
 }
 
 test "cursor datagrams seal with AES for Android" {
     provide { Posix } {
-        let key = Vec.filled<u8>(32, 7)
-        let sealed_aes = sealed(key, 7, "{\"type\":\"cursor\"}", true) ?? std.bytes.Bytes.new()
-        // Same outer shape as ChaCha: 8-byte number, then sealed text and a 16-byte tag.
-        assert sealed_aes.len() == 8 + "{\"type\":\"cursor\"}".len() + 16
-        let sealed_chacha = sealed(key, 7, "{\"type\":\"cursor\"}") ?? std.bytes.Bytes.new()
-        assert sealed_chacha.len() == sealed_aes.len()
+        let key: Vec<u8> = []
+        for i in 0..32u8 { key.push(i) }
+        let d = sealed(key, 7, "{\"type\":\"cursor\"}", true) ?? std.bytes.Bytes.new()
+        // The Android app opens the very same bytes in KursorTest.kt.
+        assert std.enc.hex_str(d.view_of()) == "00000000000000079b4f676667727cc0e63c9a5d403bc34606401ad58e0c905f8d5f40617421c08de1"
     }
 }
 
@@ -358,6 +393,8 @@ test "a paired iPad comes first" {
     assert first([pads[1].clone()], known, Options {}) == "" && first([pads[1].clone()], [], Options {}) == "Lain"
     // Coming back means coming back to the same one.
     assert first(pads, known, Options { same: "cc" }) == "Kenal" && first(pads, known, Options { same: "dd" }) == ""
+    // A session begun on the cable knows the device by its UDID, which nothing on the network has.
+    assert first(pads, known, Options { same: "cc", ipad: "UDID-1" }) == "Kenal"
 }
 
 test "messages of our app on Wi-Fi" {

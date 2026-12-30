@@ -58,7 +58,14 @@ sealed interface LaptopMessage {
  * yang boleh didahului JSON kecil berisi waktu. Video selalu mengandung byte nol dan JSON tidak pernah.
  */
 object Wire {
-    const val PORT: Int = 9000
+    /**
+     * Soket abstrak yang dituju laptop lewat `adb forward`. Bukan port TCP: port bisa disambungi app
+     * mana pun di Android ini, sedangkan di soket ini terlihat siapa yang menyambung (`isAdb`).
+     */
+    const val CABLE: String = "com.kurob.blooddisplay"
+
+    /** Kabel hanya boleh datang dari adbd, yang berjalan sebagai shell, atau root di Android untuk pengembang. */
+    fun isAdb(uid: Int): Boolean = uid == 2000 || uid == 0
 
     /** Satu gambar kunci ukuran penuh jauh di bawah ini. Lebih besar berarti datanya kacau. */
     const val LARGEST_FRAME: Int = 16 * 1024 * 1024

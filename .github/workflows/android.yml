@@ -1,5 +1,5 @@
 name: android
-# Membuat app Android (APK debug) dan menjalankan uji unitnya.
+# Membuat app Android (APK debug), menjalankan uji unitnya, lalu mengujinya di emulator dengan laptop tiruan.
 on:
   workflow_dispatch:
   push:
@@ -37,3 +37,62 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+  emulator:
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: android
+          path: apk
+      - name: Pasang ffmpeg
+        timeout-minutes: 5
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -y -q --no-install-recommends ffmpeg python3-cryptography | tail -1
+      - name: Siapkan emulator
+        # Image "default" tanpa Google Play, supaya `adb root` bisa dipakai untuk berperan sebagai app lain.
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          alat=$ANDROID_HOME/cmdline-tools/latest/bin
+          image='system-images;android-34;default;x86_64'
+          "$alat/sdkmanager" emulator platform-tools "$image" </dev/null | tr '\r' '\n' | tail -2
+          export ANDROID_AVD_HOME=$HOME/.android/avd
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          "$alat/avdmanager" create avd -n uji -k "$image" -d pixel_tablet </dev/null
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Bangun app tamu
+        run: |
+          set -euo pipefail
+          mkdir hasil
+          sdk=$(ls -d "$ANDROID_HOME"/platforms/android-3[4-6] | tail -1)
+          javac -source 8 -target 8 -nowarn -cp "$sdk/android.jar" -d /tmp/tamu android/uji/Tamu.java
+          "$(ls -d "$ANDROID_HOME"/build-tools/3[4-6]* | tail -1)/d8" --output /tmp /tmp/tamu/Tamu.class
+          mv /tmp/classes.dex hasil/Tamu.dex
+      - name: Uji di emulator
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          emulator -avd uji -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emulator.log 2>&1 &
+          # Emulator yang mati sendiri harus ketahuan dari catatannya, bukan dari tenggat.
+          until [ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do
+            if ! kill -0 $! 2>/dev/null || [ $SECONDS -gt 240 ]; then tail -40 emulator.log; exit 1; fi
+            sleep 1
+          done
+          python3 -I android/uji/uji_emulator.py apk/app-debug.apk hasil
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: uji-android
+          path: hasil/*.png
+          retention-days: 7

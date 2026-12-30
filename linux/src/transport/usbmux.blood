@@ -90,7 +90,10 @@ pub fn usb_connect(socket: str, dev: UsbDevice, patience: u64 = 4000) -> Pipe ne
     let extra = "<key>DeviceID</key><integer>${dev.id}</integer><key>PortNumber</key><integer>$port</integer>"
     let xml = exchange(mut p, "Connect", extra, 2, patience) catch { e => { p.close(); fail e } }
     let code = plist_value(xml, "Number") ?? "none"
-    if code == "0" { return move p }
+    if code == "0" {
+        p.cable = dev.udid.clone()
+        return move p
+    }
     p.close()
     if code == "3" { fail Trouble.new("the iPad is connected, but the app Blood Display is not open on it") }
     if code == "2" { fail Trouble.new("the iPad was unplugged") }
@@ -111,15 +114,24 @@ pub fn usb_watch(socket: str) -> Option<Pipe> needs { Posix } {
     .Some(move p)
 }
 
-/// The device on a cable that a watched usbmuxd has announced.
-pub fn cable_seen(mut p: Pipe) -> Option<UsbDevice> {
+/// Whether the device `id` on a cable may be the one looked for: the one called `want` where that is
+/// known, else any that has not turned out to be `others`.
+pub fn cable_fits(id: str, want: str, others: Vec<str>) -> bool {
+    if !want.is_empty() { return id == want }
+    for o in others { if o == id { return false } }
+    true
+}
+
+/// The device on a cable that a watched usbmuxd has announced, if it fits.
+pub fn cable_seen(mut p: Pipe, want: str, others: Vec<str>) -> Option<UsbDevice> {
     while p.inb.len() >= 16 {
         let total = read_u32_le(p.inb.view_of(), 0).to_u64()
         if total < 16 || p.inb.len() < total { return .None }
         let text = std.text.from_utf8_lossy(p.inb.view_range(16, total))
         p.inb.consume(total)
         if (plist_value(text, "MessageType") ?? "") == "Attached" && (plist_value(text, "ConnectionType") ?? "") == "USB" {
-            return .Some(UsbDevice { id: std.num.parse_u64(plist_value(text, "DeviceID") ?? "") ?? 0, udid: "" })
+            let udid = plist_value(text, "SerialNumber") ?? ""
+            if cable_fits(udid, want, others) { return .Some(UsbDevice { id: std.num.parse_u64(plist_value(text, "DeviceID") ?? "") ?? 0, udid: move udid }) }
         }
     }
     .None

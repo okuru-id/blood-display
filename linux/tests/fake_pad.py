@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Stand-in for the iPad app Blood Display 0.4: Wi-Fi with pairing, and the cable beside it.
+"""Stand-in for the app Blood Display: Wi-Fi with pairing, and the cable beside it.
+
+It is the iPad's app, with a pretended usbmuxd, or with --adb the Android's, with a pretended adb server.
 
 Follows docs of the app's protocol closely and complains about everything the
 laptop does against it. What it does when is a list of steps, one JSON object
@@ -19,11 +21,14 @@ a line on standard input or in --plan: {"at": 3, "do": "unplug"}.
 """
 import argparse, base64, hashlib, hmac, json, math, os, plistlib, secrets, select, socket, ssl, struct, subprocess, sys, threading, time
 
-from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True)
 ap.add_argument("--socket", default="", help="Unix socket of the pretended usbmuxd")
+ap.add_argument("--adb", default="", help="be an Android with this serial, behind an adb server on port 5037")
+ap.add_argument("--stranger", default="", help="another device on the same cable server: SERIAL:ID")
+ap.add_argument("--old-app", action="store_true", help="the Android's app does not listen where the laptop asks")
 ap.add_argument("--plan", default="")
 ap.add_argument("--laptop", required=True, help="the laptop's key file: Python can only accept certificates it knows")
 ap.add_argument("--bind", default="127.0.0.1")
@@ -94,7 +99,7 @@ def dns(name):
 
 
 def bonjour():
-    svc = (b"_ipaddisplay", b"_tcp", b"local")
+    svc = (b"_blooddisplay" if a.adb else b"_ipaddisplay", b"_tcp", b"local")
     inst, host = (a.name.encode(),) + svc, (b"iPad-Uji", b"local")
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -144,6 +149,7 @@ class Link:
         self.heard = time.time()
         self.frames = 0
         self.laptop = b""
+        self.id = a.id
 
     def send(self, **m):
         d = json.dumps(m).encode()
@@ -190,11 +196,11 @@ class Link:
 
     def hello(self):
         w, h = S.size
-        m = dict(type="hello", pixelsWide=w, pixelsHigh=h, scale=2, device="iPad", pv=3, displayMaxFrameRate=60,
+        m = dict(type="hello", pixelsWide=w, pixelsHigh=h, scale=2, device="Android" if a.adb else "iPad", pv=3, displayMaxFrameRate=60,
                  videoCaps=[{"codec": "h264", "maxFrameRate": 60}])
-        if self.way == "cable":
+        if self.way != "wifi":
             if S.wifi:
-                m["id"] = a.id
+                m["id"] = self.id
         else:
             m["id"] = a.id
             if not a.no_udp:
@@ -207,7 +213,7 @@ class Link:
         self.send(**m)
 
     def cursors(self):
-        box = ChaCha20Poly1305(self.key)
+        box = AESGCM(self.key) if a.adb else ChaCha20Poly1305(self.key)
         while not self.gone:
             r, _, _ = select.select([self.udp], [], [], 0.5)
             if not r:
@@ -451,6 +457,72 @@ def mux(c):
         pass
 
 
+SOCKET = "localabstract:com.kurob.blooddisplay"
+trackers = []
+forwards = {}
+stranger = a.stranger.split(":") if a.stranger else ["", ""]
+
+
+def adb_list():
+    names = ([a.adb] if S.plugged else []) + ([stranger[0]] if stranger[0] else [])
+    text = "".join(f"{n}\tdevice\n" for n in sorted(names)).encode()
+    return b"%04x" % len(text) + text
+
+
+def adb():
+    s = socket.create_server(("127.0.0.1", 5037))
+    while True:
+        c, _ = s.accept()
+        threading.Thread(target=adb_ask, args=(c,), daemon=True).start()
+
+
+def adb_ask(c):
+    ask = c.recv(int(c.recv(4, socket.MSG_WAITALL), 16), socket.MSG_WAITALL).decode()
+    if ask == "host:track-devices":
+        c.sendall(b"OKAY" + adb_list())
+        trackers.append(c)
+        return
+    serial, _, what = ask.removeprefix("host-serial:").partition(":")
+    if ask == "host:devices":
+        c.sendall(b"OKAY" + adb_list())
+    elif what == "list-forward":
+        text = "".join(f"{n} tcp:{p} {SOCKET}\n" for n, p in forwards.items()).encode()
+        c.sendall(b"OKAY%04x" % len(text) + text)
+    elif what == f"forward:tcp:0;{SOCKET}":
+        f = socket.create_server(("127.0.0.1", 0))
+        forwards[serial] = f.getsockname()[1]
+        threading.Thread(target=adb_forward, args=(f, serial), daemon=True).start()
+        port = str(forwards[serial]).encode()
+        c.sendall(b"OKAYOKAY%04x" % len(port) + port)
+    else:
+        wrong(f"adb was asked for {ask}")
+        c.sendall(b"FAIL0000")
+    c.close()
+
+
+def adb_forward(f, serial):
+    while True:
+        c, _ = f.accept()
+        # adb takes the connection first and finds out later that nobody is behind it.
+        if a.old_app or (serial == a.adb and not S.plugged):
+            c.close()
+            continue
+        l = Link(c, "cable")
+        if serial == stranger[0]:
+            l.id, l.way = stranger[1], "stranger"
+        threading.Thread(target=l.run, daemon=True).start()
+
+
+def adb_changed():
+    for c in list(trackers):
+        try:
+            c.sendall(adb_list())
+        except OSError:
+            trackers.remove(c)
+    if not S.plugged:
+        forwards.pop(a.adb, None)
+
+
 def do(m):
     what = m["do"]
     note("do " + what)
@@ -462,8 +534,10 @@ def do(m):
                 reply(c, 0, ATTACHED)
             except OSError:
                 muxes.remove(c)
+        adb_changed()
     elif what == "unplug":
         S.plugged = False
+        adb_changed()
         for l in ways("cable"):
             l.close()
     elif what == "page":
@@ -525,7 +599,7 @@ def orders():
 
 
 new_code()
-for f in (bonjour, network) + ((cable,) if a.socket else ()) + (() if a.plan else (orders,)):
+for f in (bonjour, network) + ((cable,) if a.socket and not a.adb else ()) + ((adb,) if a.adb else ()) + (() if a.plan else (orders,)):
     threading.Thread(target=f, daemon=True).start()
 plan = [json.loads(l) for l in open(a.plan) if l.strip()] if a.plan else []
 while time.time() - T0 < a.seconds:

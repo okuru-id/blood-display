@@ -4,13 +4,9 @@ App Android untuk menjadikan ponsel/tablet Android layar kedua laptop Linux, pas
 
 ## Pakai
 
-Buka Blood Display di Android, colok kabel USB (dengan USB debugging diizinkan), lalu di laptop:
+Buka Blood Display di Android, colok kabel USB (dengan USB debugging diizinkan), jalankan `adb devices` sekali di laptop supaya adb berjalan, lalu tekan **Sambungkan** di Blood Display pada laptop. Forward-nya dipasang sendiri oleh program laptop.
 
-```bash
-adb forward tcp:9000 tcp:9000
-```
-
-lalu tekan **Sambungkan** di Blood Display pada laptop. Nyalakan "Tampilkan angka saat tersambung" untuk melihat fps dan jeda di pojok layar. App-nya berbahasa Indonesia atau Inggris, mengikuti bahasa Android.
+Nyalakan "Tampilkan angka saat tersambung" untuk melihat fps, jeda, dan kursor di pojok layar. Baris kursornya menyebut berapa letak yang datang tiap detik, jeda antar letak (tengah dan terburuk), dan apakah datangnya lewat UDP. Saat mouse digerakkan terus, jeda terburuk yang jauh di atas 20 ms berarti letaknya datang bergerombol, jadi jaringannya yang tersendat, bukan cara app menggambarnya. App-nya berbahasa Indonesia atau Inggris, mengikuti bahasa Android.
 
 | Isyarat | Di laptop |
 |---|---|
@@ -31,7 +27,9 @@ Mati sampai dinyalakan di app. Nyalakan **Sambungan Wi-Fi**, tekan **Pasangkan l
 - Laptop yang belum dipasangkan tidak menerima apa pun selain permintaan memasangkan, dan hanya bisa mencoba selama halaman kodenya terbuka. Satu kode berlaku untuk satu percobaan.
 - Skemanya Passkey Entry dari Bluetooth LE Secure Connections, dengan sidik kedua sertifikat sebagai yang diikat. Lihat [`../ios/protokol-wifi.md`](../ios/protokol-wifi.md).
 
-Lewat kabel, app hanya mendengarkan di alamat lokal Android, yang tidak bisa dicapai dari jaringan. Forward adb membuatnya bisa dicapai laptop lewat `127.0.0.1:9000` di komputer yang sama.
+Lewat kabel, app mendengarkan di soket abstrak `com.kurob.blooddisplay`, bukan di port TCP, dan memeriksa siapa yang menyambung: hanya adb yang dilayani, app lain di Android yang sama ditolak. Yang belum terlindungi adalah arah sebaliknya: selagi app ini tertutup, app lain bisa memakai nama soket itu lebih dulu dan berpura-pura menjadi layar. App ini memberi tahu kalau namanya sudah terpakai.
+
+Selama layar laptop tampil lewat Wi-Fi, app menahan radio Wi-Fi tetap bangun (`WIFI_MODE_FULL_LOW_LATENCY`), supaya letak penunjuk tidak datang bergerombol. Lewat kabel, atau di belakang layar, tidak.
 
 ## Bedanya dengan app iPad
 
@@ -53,7 +51,9 @@ export ANDROID_HOME=$HOME/Android/Sdk
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Uji unit (`app/src/test/`) menguji protokol, pemasangan, dan penerjemah sentuhan tanpa perangkat. Uji di emulator, dengan laptop tiruan yang mengirim video lewat `adb forward`, belum dijadikan skrip permanen — cara manualnya: pasang APK, jalankan app, buat forward `adb forward tcp:9000 tcp:9000`, lalu hubungkan program laptop atau skrip pengirim H.264 ke port itu.
+Uji unit (`app/src/test/`) menguji protokol, pemasangan, letak penunjuk, dan penerjemah sentuhan tanpa perangkat. `uji/uji_emulator.py` berperan sebagai laptop terhadap app di emulator: gambar, penunjuk, pindah antara kabel dan Wi-Fi, dan app lain yang mencoba soket kabelnya. Workflow `android` menjalankan keduanya; cara menyiapkan emulatornya ada di [`.github/workflows/android.yml`](../.github/workflows/android.yml). Emulator tidak membuktikan radio Wi-Fi dan dekoder perangkat keras.
+
+APK dari workflow itu ditandatangani dengan kunci sementara mesin GitHub, jadi tidak bisa dipasang di atas APK buatan laptopmu tanpa menghapus app-nya (dan pasangan Wi-Fi-nya) dulu.
 
 ## Pasang
 
@@ -70,6 +70,7 @@ Untuk rilis, build `assembleRelease` dan tanda tangani dengan kunci sendiri.
 | Folder | Isi |
 |---|---|
 | `app/src/main/java/com/kurob/blooddisplay/` | app dalam Kotlin; bentuk pesannya di `Protokol.kt` |
-| `app/src/test/` | uji unit JVM: protokol, pemasangan, sentuhan |
+| `app/src/test/` | uji unit JVM: protokol, pemasangan, letak penunjuk, sentuhan |
+| `uji/` | uji di emulator, dengan laptop tiruan |
 
 Lisensi belum dipilih.

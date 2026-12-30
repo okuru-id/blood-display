@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BlueZ's other half as the iPad: finds, pairs with and uses ipad-control through a second adapter,
+"""BlueZ's other half as the iPad: finds, pairs with and uses blood-control through a second adapter,
 then prints what Linux's own HID driver makes of the reports. Run as root.
 
 usage: host.py ADAPTER NAME SECONDS [--no-pair]"""

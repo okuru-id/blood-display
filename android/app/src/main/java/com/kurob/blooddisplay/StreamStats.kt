@@ -13,6 +13,12 @@ class StreamStats {
         var delay95: Double? = null,
         var decode50: Double? = null,
         var roundTrip: Double? = null,
+        /** Letak penunjuk per detik, dan jeda antar kedatangannya selama mouse bergerak, ms. */
+        var pointers: Double = 0.0,
+        var pointerGap50: Double? = null,
+        var pointerGap95: Double? = null,
+        /** Letak penunjuk datang lewat UDP. */
+        var udp: Boolean = false,
     )
 
     private val lock = ReentrantLock()
@@ -21,6 +27,11 @@ class StreamStats {
     private var bytes = 0
     private val delays = ArrayList<Double>()
     private val decodes = ArrayList<Double>()
+
+    private var pointers = 0
+    private var lastPointer = 0.0
+    private var lastSequence = 0L
+    private val pointerGaps = ArrayList<Double>()
 
     /** Selisih jam laptop dan Android dari ping terakhir, bersama lama bolak-baliknya. */
     private val clocks = ArrayList<Pair<Double, Double>>()
@@ -32,6 +43,21 @@ class StreamStats {
         lock.withLock {
             clocks.add(trip to (laptop - (sent + received) / 2))
             if (clocks.size > 10) clocks.removeAt(0)
+        }
+    }
+
+    /** Satu letak penunjuk datang. Yang sama lewat jalan lain, atau yang terlambat, tidak dihitung. */
+    fun pointer(sequence: Long, now: Double = System.nanoTime() / 1e6) {
+        lock.withLock {
+            if (sequence != 0L && sequence <= lastSequence) return
+            lastSequence = maxOf(lastSequence, sequence)
+            // Lebih lama dari ini berarti tangannya yang berhenti.
+            if (lastPointer > 0) {
+                val gap = now - lastPointer
+                if (gap < 400) pointerGaps.add(gap)
+            }
+            lastPointer = now
+            pointers += 1
         }
     }
 
@@ -59,8 +85,13 @@ class StreamStats {
         report.delay95 = percentile(delays, 0.95)
         report.decode50 = percentile(decodes, 0.5)
         report.roundTrip = clocks.minOfOrNull { it.first }
+        report.pointers = pointers / seconds
+        report.pointerGap50 = percentile(pointerGaps, 0.5)
+        report.pointerGap95 = percentile(pointerGaps, 0.95)
         since = System.currentTimeMillis()
         pictures = 0
+        pointers = 0
+        pointerGaps.clear()
         bytes = 0
         delays.clear()
         decodes.clear()

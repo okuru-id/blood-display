@@ -12,15 +12,14 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * Kunci kursor satu sambungan. Tiap datagram: penghitung 8 byte, lalu isi bersandi
- * ChaCha20-Poly1305. Pasangan `CursorKey` di iOS — bedanya algoritma: Android tidak punya
+ * AES-256-GCM. Pasangan `CursorKey` di iOS, yang memakai ChaCha20-Poly1305: Android tidak punya
  * ChaCha20-Poly1305 untuk `Cipher` di semua API, jadi di sini AES-GCM yang format luarnya sama
  * persis (penghitung 8 byte BE | nonce 12 byte = 4 nol + penghitung | ciphertext | tag 16 byte),
  * dan laptop membaca keduanya (lihat `net.blood`).
  *
  * Kunci ini baru untuk tiap sambungan, dan hanya datang lewat TLS di `hello`.
  */
-class CursorKey {
-    val secret: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }
+class CursorKey(val secret: ByteArray = ByteArray(32).also { SecureRandom().nextBytes(it) }) {
     private val lastCount = AtomicLong(0)
 
     /** Datagram sah pertama sudah diakui ke laptop. */
@@ -68,7 +67,7 @@ class CursorReceiver(private val received: (ByteArray) -> Unit) : AutoCloseable 
     val port: Int get() = socket.localPort
 
     private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "blood-display.kursor").apply { isDaemon = true }
+        Thread(r, "blood-display.kursor").apply { isDaemon = true; priority = Thread.MAX_PRIORITY }
     }
     @Volatile
     private var running = true

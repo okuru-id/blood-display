@@ -211,6 +211,17 @@ pub struct Session {
     pair_offered: str
     /// The row currently displaying this session in `a.ui.pads`, or 0.
     row: u64
+    /// What the same device is called elsewhere in the list: its id on Wi-Fi, and its name on the cable.
+    also: Vec<str> = []
+    /// usb or wifi: the way the picture takes now, which may differ from the one it began on.
+    way: str = ""
+}
+
+/// Whether this session is with the device `p`, whichever way the list found it.
+pub fn Session.is_with(s: Session, p: Pad) -> bool {
+    if same_device(s.pad, p) { return true }
+    for id in s.also { if !id.is_empty() && id == p.id { return true } }
+    false
 }
 
 /// Whether two entries refer to the same physical device.
@@ -219,15 +230,15 @@ pub fn same_device(a: Pad, b: Pad) -> bool {
     a.way == b.way && a.name == b.name
 }
 
-/// The words that choose this device. Each session targets its own device and transport so
-/// multiple devices can stay connected at once.
-pub fn pad_words(p: Pad, _cable: bool) -> Vec<str> {
-    let which = if p.app.is_empty() && !p.id.is_empty() { p.id.clone() } else { p.name.clone() }
-    if p.way == "usb" {
-        if p.id.is_empty() { ["--usb"] } else { ["--usb", "--ipad", p.id.clone()] }
-    } else {
-        ["--wifi", "--ipad", which]
-    }
+/// The words that choose this device, so that several can stay connected at once. `cable` tells whether
+/// anything is on a cable now.
+pub fn pad_words(p: Pad, cable: bool) -> Vec<str> {
+    // Begun on the cable, the same device goes on over Wi-Fi when the cable comes off, and back.
+    if p.way == "usb" { return ["--cable", if p.id.is_empty() { "any" } else { p.id.clone() }] }
+    if !p.app.is_empty() || p.id.is_empty() { return ["--wifi", "--ipad", p.name.clone()] }
+    // Without --wifi its cable takes over when it is plugged in later. With one in already, Wi-Fi was
+    // chosen on purpose.
+    if cable { ["--wifi", "--ipad", p.id.clone()] } else { ["--ipad", p.id.clone()] }
 }
 
 pub fn save_choice(ch: Choice) -> str { "side=${ch.side}\nquality=${ch.quality}\nroom=${ch.room}\nfingers=${ch.fingers}\nedge=${ch.edge}\nhold=${ch.hold}\npace=${ch.pace}\n" }
@@ -281,11 +292,13 @@ pub fn read_pads(line: str, which: str = "list") -> Option<Vec<Pad>> {
 
 /// The command's reasons, which are always English, in words for the window.
 pub fn reason(l: Lang, why: str) -> str {
+    if why.contains("older than 0.2.0") { return l.t("Open Blood Display on the Android and keep it on screen. If it is open, update the app to 0.2.0 or newer.", "Buka Blood Display di Android dan biarkan tampil. Kalau sudah terbuka, perbarui app-nya ke 0.2.0 atau lebih baru.") }
     if why.contains("is not open on it") || why.contains("on it and keep it on screen") { return l.t("Open Blood Display on Blood.", "Buka app Blood Display di Blood.") }
     if why.contains("tap Trust") { return l.t("Unlock the iPad, then tap Trust.", "Buka kunci iPad, lalu ketuk Percayai.") }
     if why.contains("usbmuxd is running but does not answer") { return l.t("The USB service is stuck. Unplug the iPad, wait a moment, then plug it back in.", "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi.") }
     if why.contains("sleeping") { return l.t("Blood is locked. Unlock it to continue.", "Blood terkunci. Buka kuncinya untuk melanjutkan.") }
     if why.contains("closing") || why.contains("closed the connection") { return l.t("The app on Blood was closed.", "App di Blood ditutup.") }
+    if why.contains("is not on the cable") && !needs_pairing(why) && !why.contains("on the network") { return l.t("Plug the cable back in.", "Colok lagi kabelnya.") }
     if why.contains("not paired with this laptop") { return l.t("Blood isn't paired yet. Press Pair.", "Blood ini belum dipasangkan. Tekan Pasangkan.") }
     if why.contains("no longer knows this laptop") { return l.t("Blood has forgotten this laptop. Pair it again.", "Blood sudah melupakan laptop ini. Pasangkan lagi.") }
     if why.contains("identity has changed") { return l.t("Blood's identity has changed. If its app was just reinstalled, press Forget, then pair it again. If not, don't connect to it.", "Identitas Blood ini berubah. Kalau app-nya baru dipasang ulang, tekan Lupakan lalu pasangkan lagi. Kalau tidak, jangan disambungkan.") }
@@ -568,7 +581,7 @@ priv fn App.session_by_child(a: App, child_id: u32) -> Option<u64> {
 
 pub fn App.session_for(a: App, p: Pad) -> Option<u64> {
     for i in 0..a.sessions.len() {
-        if same_device(a.sessions[i].pad, p) { return .Some(i) }
+        if a.sessions[i].is_with(p) { return .Some(i) }
     }
     .None
 }
@@ -576,7 +589,7 @@ pub fn App.session_for(a: App, p: Pad) -> Option<u64> {
 pub fn App.session_for_id(a: App, id: str) -> Option<u64> {
     if id.is_empty() { return .None }
     for i in 0..a.sessions.len() {
-        if a.sessions[i].pad.id == id { return .Some(i) }
+        if a.sessions[i].is_with(Pad { way: "", id: id.clone(), name: "", ip: "" }) { return .Some(i) }
     }
     .None
 }
@@ -628,7 +641,9 @@ priv fn App.add_pad_row(mut a: App, p: Pad, subtitle: str, label: str, idx: u32,
 priv fn App.add_session_row(mut a: App, si: u64, idx: u32) needs { Gtk, Gui } {
     let s = a.sessions[si]
     let label = if s.phase == .Trying { a.lang.t("Cancel", "Batal") } else { a.lang.t("Disconnect", "Putuskan") }
-    let r = a.add_pad_row(s.pad, session_subtitle(a.lang, s), label, idx, s.child_id, !s.stopping, false)
+    let shown = s.pad.clone()
+    if !s.way.is_empty() { shown.way = s.way.clone() }
+    let r = a.add_pad_row(shown, session_subtitle(a.lang, s), label, idx, s.child_id, !s.stopping, false)
     a.sessions[si].row = r
 }
 
@@ -657,6 +672,8 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     let idx: u32 = 0
     for p in a.list.clone() {
         if a.session_for(p) is .Some(si) {
+            // The same device can be on the cable and on Wi-Fi at once.
+            if a.sessions[si].row != 0 { continue }
             a.add_session_row(si, idx)
         } else {
             let label = if p.way == "new" { l.t("Pair", "Pasangkan") } else { l.t("Connect", "Sambungkan") }
@@ -756,7 +773,9 @@ pub fn App.connect(mut a: App, p: Pad) needs { Gtk, Gui } {
     a.next = .None
     a.stop_pairing()
     let words: Vec<str> = [a.bin.clone(), "run", "--events"]
-    for w in pad_words(p, true) { words.push(w.clone()) }
+    let cable = false
+    for other in a.list { if other.way == "usb" { cable = true } }
+    for w in pad_words(p, cable) { words.push(w.clone()) }
     for w in choice_words(a.choice) { words.push(w.clone()) }
     let child_id = a.next_child
     a.next_child += 1
@@ -804,6 +823,8 @@ priv fn App.hear(mut a: App, child_id: u32, line: str) needs { Gtk, Gui, std.sys
             let h = (j.f64_or("height", 0.0) ?? 0.0).to_u32()
             a.sessions[idx].detail = "$way, $w × $h"
             a.sessions[idx].pair_offered = j.str_or("pair", "") ?? ""
+            a.sessions[idx].way = j.str_or("way", "") ?? ""
+            a.sessions[idx].also = [j.str_or("id", "") ?? "", j.str_or("cable", "") ?? ""]
             a.sessions[idx].fps = "–"
             a.sessions[idx].delay = "–"
             a.sessions[idx].mbps = "–"

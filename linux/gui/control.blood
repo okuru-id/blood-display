@@ -121,7 +121,7 @@ pub fn build_control(l: Lang, parent: u64, ch: Choice) -> ControlUi needs { Gtk,
     let settings = Gtk.group()
     Gtk.group_title(settings, c(l.t("Settings", "Pengaturan")))
     let edge = combo(settings, l.t("Position", "Letak"), "", l.t("Right of the laptop\nLeft of the laptop\nAbove the laptop\nBelow the laptop", "Di kanan laptop\nDi kiri laptop\nDi atas laptop\nDi bawah laptop"), ch.edge)
-    let hold = combo(settings, l.t("Orientation", "Posisi"), "", l.t("Landscape\nPortrait", "Mendatar\nTegak"), ch.hold)
+    let hold = combo(settings, l.t("Orientation", "Arah"), "", l.t("Landscape\nPortrait", "Mendatar\nTegak"), ch.hold)
     let pace_row = Gtk.row()
     Gtk.row_title(pace_row, c(l.t("Pointer speed", "Kecepatan kursor")))
     let slow = Gtk.label(c(l.t("Slow", "Pelan")))

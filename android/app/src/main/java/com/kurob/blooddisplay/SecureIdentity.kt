@@ -58,7 +58,10 @@ class SecureIdentity(context: Context) {
         fingerprint = MessageDigest.getInstance("SHA-256").digest(certificateDer)
     }
 
-    /** SSLContext server yang memakai identitas ini, TLS 1.3 saja, tanpa resumption. */
+    /**
+     * SSLContext server yang memakai identitas ini. Versinya tidak dibatasi di sini, karena memaksanya
+     * membuat Conscrypt di Samsung gagal (lihat `WifiListener`). Laptop yang menolak di bawah TLS 1.3.
+     */
     fun serverContext(): SSLContext {
         val ks = KeyStore.getInstance(KeyStore.getDefaultType())
         ks.load(null, null)

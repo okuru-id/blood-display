@@ -612,7 +612,14 @@ fun NumbersOverlay(report: StreamStats.Report?, model: StreamModel) {
                 val speed = "%.0f fps  %.1f Mbps".format(report.fps, report.mbps)
                 val delay = stringResource(R.string.delay_line, ms(report.delay50), ms(report.delay95))
                 val decoding = stringResource(R.string.decoding_line, ms(report.decode50))
-                listOf(speed, delay, decoding).joinToString("\n")
+                val pointer = stringResource(
+                    R.string.pointer_line,
+                    "%.0f".format(report.pointers),
+                    ms(report.pointerGap50),
+                    ms(report.pointerGap95),
+                )
+                val way = if (report.udp) "$pointer, UDP" else pointer
+                listOf(speed, delay, decoding, way).joinToString("\n")
             },
             style = MaterialTheme.typography.bodySmall.copy(
                 fontFamily = FontFamily.Monospace,

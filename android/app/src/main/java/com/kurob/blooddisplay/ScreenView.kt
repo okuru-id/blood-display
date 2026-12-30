@@ -1,10 +1,12 @@
 package com.kurob.blooddisplay
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -27,11 +29,13 @@ class ScreenView(context: Context) : FrameLayout(context) {
 
     val surfaceView: SurfaceView = SurfaceView(context)
     private val pointerView = ImageView(context)
-    private var pointerBitmap: Bitmap? = null
     private var spot = CursorSpot()
     private var picture: CursorPicture? = null
     private var videoWidth = 0
     private var videoHeight = 0
+
+    /** Tidak ikut menunggu gambar layar berikutnya, jadi letak penunjuk selalu yang terbaru. */
+    private val soon = Handler.createAsync(Looper.getMainLooper())
 
     init {
         setBackgroundColor(android.graphics.Color.BLACK)
@@ -56,38 +60,40 @@ class ScreenView(context: Context) : FrameLayout(context) {
         pointerView.visibility = INVISIBLE
         addView(
             pointerView,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT),
+            // Letaknya dihitung dari pojok kiri atas, juga di bahasa yang ditulis dari kanan.
+            LayoutParams(1, 1, Gravity.TOP or Gravity.LEFT),
         )
         isFocusable = true
         isFocusableInTouchMode = true
     }
 
+    /** Di utas utama. */
     fun setVideoSize(width: Int, height: Int) {
         videoWidth = width
         videoHeight = height
         placePointer()
     }
 
+    /** Di utas utama; `PointerFeed` yang memanggilnya. */
     fun move(to: CursorSpot) {
         spot = to
-        post { placePointer() }
+        placePointer()
     }
 
+    /** Boleh dari utas mana saja. */
     fun setPointer(picture: CursorPicture) {
         val bitmap = BitmapFactory.decodeByteArray(picture.png, 0, picture.png.size) ?: return
-        this.picture = picture
-        pointerBitmap = bitmap
-        post {
+        soon.post {
+            this.picture = picture
             pointerView.setImageBitmap(bitmap)
             placePointer()
         }
     }
 
     fun reset() {
-        spot = CursorSpot()
-        picture = null
-        pointerBitmap = null
-        post {
+        soon.post {
+            spot = CursorSpot()
+            picture = null
             pointerView.setImageBitmap(null)
             pointerView.visibility = INVISIBLE
         }
@@ -111,6 +117,10 @@ class ScreenView(context: Context) : FrameLayout(context) {
         }
     }
 
+    /**
+     * Penunjuk digeser, bukan ditata ulang: menata ulang di setiap gerakan membuat seluruh jendela
+     * dihitung lagi. Tata letaknya hanya berubah kalau ukuran penunjuknya berubah.
+     */
     private fun placePointer() {
         val pic = picture
         if (pic == null || !spot.visible) {
@@ -121,19 +131,16 @@ class ScreenView(context: Context) : FrameLayout(context) {
         if (area.width() <= 0 || area.height() <= 0) return
         val pointerWidth = (pic.width * area.width()).toInt().coerceAtLeast(1)
         val pointerHeight = (pic.height * area.height()).toInt().coerceAtLeast(1)
-        val params = pointerView.layoutParams as? LayoutParams ?: LayoutParams(clampWidth(pointerWidth), clampHeight(pointerHeight))
-        params.width = pointerWidth
-        params.height = pointerHeight
-        val centerX = (area.left + spot.x * area.width()).toInt()
-        val centerY = (area.top + spot.y * area.height()).toInt()
-        params.leftMargin = (centerX - pic.anchorX * pointerWidth).toInt()
-        params.topMargin = (centerY - pic.anchorY * pointerHeight).toInt()
-        pointerView.layoutParams = params
+        val params = pointerView.layoutParams
+        if (params.width != pointerWidth || params.height != pointerHeight) {
+            params.width = pointerWidth
+            params.height = pointerHeight
+            pointerView.layoutParams = params
+        }
+        pointerView.translationX = (area.left + spot.x * area.width() - pic.anchorX * pointerWidth).toFloat()
+        pointerView.translationY = (area.top + spot.y * area.height() - pic.anchorY * pointerHeight).toFloat()
         pointerView.visibility = VISIBLE
     }
-
-    private fun clampWidth(value: Int): Int = value.coerceAtLeast(1)
-    private fun clampHeight(value: Int): Int = value.coerceAtLeast(1)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)

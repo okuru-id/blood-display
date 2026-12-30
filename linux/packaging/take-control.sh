@@ -6,6 +6,6 @@
 set -e
 src=$(cd "$1" && pwd); cd "$(dirname "$0")/.."
 new=$(mktemp -d)/control
-mkdir "$new" && cp -r "$src"/*.blood "$src/c" "$src/tests" "$src/packaging/ipad-control.1" "$new/"
+mkdir "$new" && cp -r "$src"/*.blood "$src/c" "$src/tests" "$new/" && cp "$src/packaging/ipad-control.1" "$new/blood-control.1"
 chmod +x "$new"/tests/*.sh "$new"/tests/*.py
 rm -rf control && mkdir control && cp -r "$new"/. control/ && rm -rf "$new"

@@ -85,17 +85,20 @@ Lewat Wi-Fi iPad juga Android perlu dipasangkan sekali. Nyalakan Wi-Fi di app Bl
 laptop** di perangkat, lalu ketik kode 6 angka yang tampil di sana. Dari terminal: `blood-display pair`. Melupakan perangkat: **Lupakan** di
 jendela, atau `blood-display forget`.
 
-Lewat kabel, Android menyambung lewat adb: laptop bicara langsung ke adb server di `127.0.0.1:5037` dan memasang forward `tcp:9000`
-ke app di Android. Tidak ada `adb forward` manual yang perlu dijalankan lebih dulu — program yang memasangnya. (Kalau port host-nya
-sudah dipakai program lain, forward itu gagal; jalankan app Android-nya di port lain dengan forward manual.)
+Lewat kabel, Android menyambung lewat adb: laptop bicara langsung ke adb server di `127.0.0.1:5037` dan memasang forward dari port kosong
+pilihan adb ke soket app di Android (`localabstract:com.kurob.blooddisplay`, butuh app 0.2.0). Tidak ada `adb forward` manual yang perlu
+dijalankan, tapi adb server-nya harus sudah berjalan: `adb devices` sekali menyalakannya.
 
 `run` memakai kabel kalau ada iPad di kabel, dan kalau tidak, mencari iPad yang sudah dipasangkan (Bonjour). Selama memakai
 kabel, sambungan Wi-Fi ke iPad yang sama disiapkan di belakang. Jadi kabel boleh dicabut di tengah pemakaian: gambar pindah ke
-Wi-Fi, dan pindah balik saat kabel dicolok lagi, tanpa memindahkan jendela.
+Wi-Fi, dan pindah balik saat kabel dicolok lagi, tanpa memindahkan jendela. Ini berlaku untuk iPad dan Android, dan juga dari jendela
+aplikasi, dengan beberapa perangkat sekaligus: tiap sesi hanya pindah di perangkatnya sendiri, dikenali dari UDID atau nomor seri di kabel
+dan dari id app-nya di Wi-Fi.
 
 | Pilihan | Artinya |
 |---|---|
 | `--usb` | hanya kabel |
+| `--cable ID` | mulai di kabel dengan perangkat ini (ID-nya di `blood-display list`; `any` = yang pertama), lalu boleh pindah ke Wi-Fi dan balik. Ini yang dipakai jendela |
 | `--wifi` | hanya jaringan, walau kabel terpasang |
 | `--ipad NAMA` | iPad yang mana, kalau ada beberapa |
 | `--host ALAMAT` | alamat IPv4 iPad, tanpa mencari; perlu kalau jaringan memblokir Bonjour. Dengan `:9000` di belakangnya, ke app OpenDisplay |
@@ -156,7 +159,8 @@ Baris `capture:` menyebut jalur gambarnya. `GPU buffers` berarti GNOME cukup men
 `shared memory` berarti GNOME menggambar ulang lalu membaca balik tiap gambar, yang jauh lebih lambat dan
 menahan seluruh desktop selama itu. Paksa salah satu dengan `--capture gpu` atau `--capture memory`.
 
-Baris `ipad:` berasal dari app di iPad; `e2e50` adalah jeda dari layar sampai tampil.
+Baris `ipad:` berasal dari app di iPad atau Android; `e2e50` adalah jeda dari layar sampai tampil. Dari Android ada juga `cur`, letak
+kursor yang sampai per detik, dan `cur95`, persentil ke-95 jeda antar letaknya: bandingkan dengan `cursor ... gap` di sisi laptop.
 
 ## Membangun dari sumber
 
@@ -215,9 +219,10 @@ program macet atau mati, jendela mati, dan pindah antar mode.
 Belum: Wi-Fi dengan app Blood Display sungguhan, sentuhan dan keyboard dari iPad sungguhan, jendela dan ikon tray di laptop sungguhan, kecepatan kursor yang baru dan pengaman kursor
 dengan iPad dan Bluetooth sungguhan, dan perubahan bitrate di NVENC saat Wi-Fi melambat.
 
-App Android sudah dicoba di emulator dengan laptop tiruan: kabel lewat forward, video H.264,
-sentuhan multitouch, dan angka laporan. Belum dicoba di perangkat Android sungguhan, dan jalur
-Wi-Fi-nya (pemasangan dengan kode, kursor UDP AES-GCM) baru diuji lewat unit test dan emulator.
+App Android sudah dicoba di emulator dengan laptop tiruan: kabel lewat adb, video H.264, penunjuk, pindah antara kabel dan Wi-Fi, kursor
+UDP AES-GCM, dan sentuhan multitouch. Di perangkat Android sungguhan sudah tersambung lewat Wi-Fi, dengan kursor yang patah-patah di
+0.11.1; perbaikannya di 0.12.0 belum dicoba di sana. Laptopnya diuji dengan Android tiruan di balik adb server tiruan: pindah dua arah,
+dan Android lain di kabel yang tidak boleh ikut terbawa.
 
 ## Lisensi
 

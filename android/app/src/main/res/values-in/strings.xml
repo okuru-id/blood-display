@@ -52,11 +52,14 @@
     <string name="measuring">menghitung</string>
     <string name="delay_line">jeda %1$s, terburuk %2$s</string>
     <string name="decoding_line">dekode %1$s</string>
+    <string name="pointer_line">kursor %1$s/dtk, jeda %2$s, terburuk %3$s</string>
 
     <string name="log_opened">app dibuka, versi %1$s</string>
     <string name="log_stopped_without_notice">sebelumnya app berhenti tanpa pamit: crash, dipasang ulang, atau dihentikan Android</string>
     <string name="log_background">app ke belakang layar</string>
-    <string name="log_waiting_port">menunggu laptop di port %1$s</string>
+    <string name="log_waiting_cable">menunggu laptop di kabel</string>
+    <string name="log_cable_refused">app lain di Android ini mencoba menyambung seolah-olah kabel, dan ditolak</string>
+    <string name="cable_taken">App lain di Android ini memakai sambungan kabel milik Blood Display. Tutup atau hapus app itu.</string>
     <string name="log_wifi_ready">Wi-Fi siap di port %1$s</string>
     <string name="log_receiving">menerima layar laptop, %1$s</string>
     <string name="log_connection_ended">sambungan selesai: %1$s</string>

@@ -83,7 +83,15 @@ class LaptopConnection(
 
     fun send(message: JSONObject) {
         val data = Wire.frame(message)
-        writer.execute { write(data) }
+        queue { write(data) }
+    }
+
+    /** Sesudah sambungannya selesai, tidak ada lagi yang ditulis. */
+    private fun queue(work: () -> Unit) {
+        try {
+            writer.execute(work)
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+        }
     }
 
     /** Mengirim pesan terakhir, lalu menutup. Kembali sesudah pesannya diserahkan ke sistem. */
@@ -97,9 +105,15 @@ class LaptopConnection(
         }
     }
 
+    /** Untuk sambungan yang tidak jadi dipakai, sebelum `start`. */
+    fun discard() {
+        transport.release()
+        writer.shutdown()
+    }
+
     private fun startPinging() {
-        writer.execute {
-            if (!open || pingTask != null) return@execute
+        queue {
+            if (!open || pingTask != null) return@queue
             pingTask = writer.scheduleAtFixedRate({
                 write(
                     Wire.frame(JSONObject().apply {
@@ -148,6 +162,7 @@ class LaptopConnection(
             }.get(2, TimeUnit.SECONDS)
         } catch (_: Exception) {
         }
+        writer.shutdown()
         onClose?.invoke(this, why)
     }
 

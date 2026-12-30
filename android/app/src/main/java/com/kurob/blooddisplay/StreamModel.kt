@@ -143,10 +143,15 @@ class StreamModel(
                 fresh.expectedHeight = playing.height
             }
             fresh.onSize = { w, h ->
-                screen.setVideoSize(w, h)
-                input.pictureWidth = w.toDouble()
-                input.pictureHeight = h.toDouble()
+                // Dari utas dekode, sedangkan tampilan hanya boleh diubah di utas utama.
+                main.post {
+                    screen.setVideoSize(w, h)
+                    input.pictureWidth = w.toDouble()
+                    input.pictureHeight = h.toDouble()
+                }
             }
+            // Yang lama menggambar ke permukaan yang sudah tidak ada.
+            decoder?.reset()
             decoder = fresh
         }
         screen.onResize = {
@@ -250,12 +255,16 @@ class StreamModel(
     private fun handle(event: LaptopServer.Event) {
         when (event) {
             LaptopServer.Event.Listening -> {
-                log.add(context.getString(R.string.log_waiting_port, Wire.PORT.toString()))
+                log.add(context.getString(R.string.log_waiting_cable))
                 if (!isPlaying) transitionTo(State.Waiting)
             }
             is LaptopServer.Event.CannotListen -> {
-                log.add(event.why)
-                transitionTo(State.Blocked(event.why))
+                // Dicoba lagi tiap 2 detik; satu catatan cukup, dan layar yang tampil tidak ditutup.
+                val told = state as? State.Blocked
+                if (!isPlaying && told?.why != event.why) {
+                    log.add(event.why)
+                    transitionTo(State.Blocked(event.why))
+                }
             }
             is LaptopServer.Event.Playing -> {
                 log.add(
@@ -396,7 +405,12 @@ class PointerFeed {
     private val lock = ReentrantLock()
     private var latest = CursorSpot()
     private var waiting = false
-    private val main = Handler(Looper.getMainLooper())
+
+    /**
+     * Tanpa `createAsync`, letak yang datang sesudah sebuah gambar layar dijadwalkan baru diproses
+     * sesudah gambar itu, jadi penunjuk tertinggal satu gambar dan geraknya tidak rata.
+     */
+    private val main = Handler.createAsync(Looper.getMainLooper())
 
     fun put(spot: CursorSpot, draw: (CursorSpot) -> Unit) {
         val schedule = lock.withLock {

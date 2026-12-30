@@ -9,16 +9,16 @@ btmgmt --index 0 read-sysconfig 2>&1 | grep -iE "0x0017|0x0018|0x0019|0x001a|Con
 timeout 5 btmgmt --index 0 set-sysconfig -v 0017:2:0c00 0018:2:0c00 0019:2:0000 001a:2:2c01 </dev/null; echo "set rc $?"
 cat /sys/kernel/debug/bluetooth/hci0/conn_min_interval /sys/kernel/debug/bluetooth/hci0/conn_max_interval /sys/kernel/debug/bluetooth/hci0/supervision_timeout
 btmon -w /w/bt.snoop >/dev/null 2>&1 &
-cd /w/ipad-control
+cd /w/blood-control
 cat > /tmp/user.sh <<'U'
 export HOME=/home/tester XDG_RUNTIME_DIR=/run/user/1000 XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 GSETTINGS_BACKEND=memory
 pipewire >/dev/null 2>&1 & 
 mutter --headless --wayland --no-x11 --virtual-monitor 1920x1080 >/tmp/mutter.log 2>&1 &
 until gdbus call --session -d org.gnome.Mutter.InputCapture -o /org/gnome/Mutter/InputCapture -m org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; do sleep 0.3; done
-(cat /tmp/in | ./ipad-control run --adapter hci0 --name Laptop-Uji > /tmp/run.txt 2>&1) & 
+(cat /tmp/in | ./blood-control run --adapter hci0 --name Laptop-Uji > /tmp/run.txt 2>&1) & 
 while [ ! -e /tmp/again ]; do sleep 0.2; done
-pkill -TERM -x ipad-control; sleep 1.5; echo "=== second run, already paired" >> /tmp/run.txt
-./ipad-control run --adapter hci0 --name Laptop-Uji < /dev/null >> /tmp/run.txt 2>&1 & r=$!
+pkill -TERM -x blood-control; sleep 1.5; echo "=== second run, already paired" >> /tmp/run.txt
+./blood-control run --adapter hci0 --name Laptop-Uji < /dev/null >> /tmp/run.txt 2>&1 & r=$!
 while [ ! -e /tmp/stop ]; do sleep 0.2; done; kill $r; wait $r; echo "exit $?" >> /tmp/run.txt
 U
 mkfifo -m 666 /tmp/in; (sleep 80 > /tmp/in &) 

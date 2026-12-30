@@ -17,8 +17,8 @@ test "the list of iPads is read" {
     let some = read_pads("{\"ev\":\"pads\",\"list\":[{\"way\":\"wifi\",\"id\":\"A\",\"name\":\"iPad \\\"K\\\"\",\"ip\":\"10.0.0.2:9000\"}]}")
     assert some == .Some([Pad { way: "wifi", id: "A", name: "iPad \"K\"", ip: "10.0.0.2:9000", app: "" }])
     assert read_pads("{\"ev\":\"stats\"}") == .None
-    assert pad_words(Pad { way: "usb", id: "", name: "iPad", ip: "" }, true) == ["--usb"]
-    assert pad_words(Pad { way: "usb", id: "UDID1", name: "iPad", ip: "" }, true) == ["--usb", "--ipad", "UDID1"]
+    assert pad_words(Pad { way: "usb", id: "", name: "iPad", ip: "" }, true) == ["--cable", "any"]
+    assert pad_words(Pad { way: "usb", id: "UDID1", name: "iPad", ip: "" }, true) == ["--cable", "UDID1"]
 }
 
 test "control choices become options" {
@@ -56,7 +56,7 @@ test "the window speaks the desktop's language" {
 }
 
 test "known reasons have words in both languages" {
-    for why in ["usbmuxd is running but does not answer", "not paired with this laptop", "no encoder works"] {
+    for why in ["the device is not on the cable: UDID1", "an app older than 0.2.0 has to be updated", "usbmuxd is running but does not answer", "not paired with this laptop", "no encoder works"] {
         assert reason(.En, why) != reason(.Id, why) && reason(.En, why) != why
     }
     assert control_reason(.En, "Bluetooth is off").contains("quick settings") && control_reason(.Id, "Bluetooth is off").contains("menu cepat")
@@ -72,10 +72,17 @@ test "a long reason is cut" {
 test "an iPad is asked for by what is certain" {
     let ours = Pad { way: "wifi", id: "ab12", name: "iPad", ip: "" }
     let other = Pad { way: "wifi", id: "X", name: "iPad K", ip: "", app: "OpenDisplay" }
-    assert pad_words(ours, false) == ["--wifi", "--ipad", "ab12"] && pad_words(ours, true) == ["--wifi", "--ipad", "ab12"]
+    assert pad_words(ours, false) == ["--ipad", "ab12"] && pad_words(ours, true) == ["--wifi", "--ipad", "ab12"]
     assert pad_words(other, false) == ["--wifi", "--ipad", "iPad K"]
     assert same_device(ours, Pad { way: "usb", id: "ab12", name: "iPad", ip: "" })
     assert !same_device(ours, Pad { way: "wifi", id: "cd34", name: "iPad", ip: "" })
+    let s = Session {
+        child_id: 1000, run: 1, pad: Pad { way: "usb", id: "UDID1", name: "iPad", ip: "" }, phase: .Live, stopping: false, again: false,
+        detail: "", fps: "", delay: "", mbps: "", pair_offered: "", row: 0,
+    }
+    assert !s.is_with(ours)
+    s.also = ["ab12", "UDID1"]
+    assert s.is_with(ours) && s.is_with(s.pad) && !s.is_with(other) && !s.is_with(Pad { way: "usb", id: "UDID2", name: "iPad", ip: "" })
     assert read_pads("{\"ev\":\"pads\",\"list\":[],\"paired\":[{\"id\":\"ab12\",\"name\":\"iPad\"}]}", "paired") == .Some([Pad { way: "", id: "ab12", name: "iPad", ip: "" }])
     assert six_digits("123 456") == "123456" && six_digits("12345") == "" && six_digits("12345x") == ""
 }

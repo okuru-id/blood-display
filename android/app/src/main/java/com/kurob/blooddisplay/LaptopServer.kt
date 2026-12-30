@@ -1,12 +1,14 @@
 package com.kurob.blooddisplay
 
 import android.content.Context
+import android.net.LocalServerSocket
+import android.net.LocalSocket
 import android.os.Handler
 import android.os.Looper
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import org.json.JSONObject
-import java.net.InetAddress
-import java.net.ServerSocket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -14,11 +16,12 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Menunggu laptop di port yang dicari pengirim Linux, dan memutar sambungan yang mengirim gambar.
+ * Menunggu laptop, dan memutar sambungan yang mengirim gambar.
  *
- * Kabel USB sampai ke app lewat adb forward ke port 9000 di perangkat ini (di iOS lewat
- * 127.0.0.1 yang hanya bisa dicapai dari kabel resmi). Wi-Fi punya pintunya sendiri: selalu
- * bersandi, dan laptop yang belum dipasangkan tidak dilayani. Pasangan `LaptopServer` di iOS.
+ * Kabel USB sampai ke app lewat adb forward ke soket `Wire.CABLE` di perangkat ini, dan hanya adbd yang
+ * dilayani di sana (di iOS lewat 127.0.0.1 yang hanya bisa dicapai dari kabel resmi). Wi-Fi punya
+ * pintunya sendiri: selalu bersandi, dan laptop yang belum dipasangkan tidak dilayani. Pasangan
+ * `LaptopServer` di iOS.
  */
 class LaptopServer(private val context: Context) {
     data class Panel(
@@ -63,7 +66,8 @@ class LaptopServer(private val context: Context) {
 
     /** Semua keadaan di bawah ini hanya disentuh di `queue`. */
     private var wanted = false
-    private var cableSocket: ServerSocket? = null
+    private var cableSocket: LocalServerSocket? = null
+    private val radio = RadioAwake(context.applicationContext)
     private var panel = Panel()
     private val connections = ConcurrentHashMap<LaptopConnection, Boolean>()
     private var reporter: java.util.concurrent.ScheduledFuture<*>? = null
@@ -154,12 +158,7 @@ class LaptopServer(private val context: Context) {
         try {
             queue.submit {
                 wanted = false
-                cableSocket?.let {
-                    try {
-                        it.close()
-                    } catch (_: Exception) {
-                    }
-                }
+                cableSocket?.let { closeCable(it) }
                 cableSocket = null
                 closeWifi()
                 for (connection in connections.keys) {
@@ -287,25 +286,23 @@ class LaptopServer(private val context: Context) {
         }
         val message = Wire.parse(opened.first)
         if (message is LaptopMessage.Cursor) {
-            val spot = message.spot
-            spot.source = connection
-            onCursor?.invoke(spot)
+            pointerCame(message.spot, connection)
         }
+    }
+
+    private fun pointerCame(spot: CursorSpot, connection: LaptopConnection) {
+        spot.source = connection
+        connection.stats.pointer(spot.sequence)
+        onCursor?.invoke(spot)
     }
 
     private fun listenCable() {
         if (!wanted) return
         val socket = try {
-            ServerSocket(Wire.PORT, 8, InetAddress.getByName("127.0.0.1")).apply {
-                reuseAddress = true
-            }
+            LocalServerSocket(Wire.CABLE)
         } catch (e: Exception) {
-            val why = if (e is java.net.BindException) {
-                "Another app is using port ${Wire.PORT}. Close OpenDisplay on the Android."
-            } else {
-                e.message ?: "socket"
-            }
-            tell(Event.CannotListen(why))
+            Log.w(TAG, "soket kabel tidak bisa dibuka", e)
+            tell(Event.CannotListen(context.getString(R.string.cable_taken)))
             queue.schedule({
                 if (wanted && cableSocket == null) listenCable()
             }, 2, TimeUnit.SECONDS)
@@ -320,15 +317,48 @@ class LaptopServer(private val context: Context) {
                 } catch (_: Exception) {
                     break
                 }
-                try {
-                    client.tcpNoDelay = true
-                } catch (_: Exception) {
+                if (!cameFromAdb(client)) {
+                    try {
+                        client.close()
+                    } catch (_: Exception) {
+                    }
+                    if (!warnedOfApp) {
+                        warnedOfApp = true
+                        tell(Event.Note(context.getString(R.string.log_cable_refused)))
+                    }
+                    continue
                 }
                 val connection =
                     LaptopConnection(CableTransport(client), fingerprint = null, initiallyTrusted = true)
-                queue.execute { add(connection, firstMessage = helloFor(connection)) }
+                queue.execute {
+                    if (wanted) add(connection, firstMessage = helloFor(connection)) else connection.discard()
+                }
             }
         }, "blood-display.kabel-terima").apply { isDaemon = true }.start()
+    }
+
+    /** Hanya disentuh di utas penerima kabel. */
+    @Volatile
+    private var warnedOfApp = false
+
+    /** Kernel yang menyebut siapa lawannya, jadi app lain tidak bisa mengaku sebagai adbd. */
+    private fun cameFromAdb(client: LocalSocket): Boolean =
+        try {
+            Wire.isAdb(client.peerCredentials.uid)
+        } catch (_: Exception) {
+            false
+        }
+
+    /** `close()` saja tidak membangunkan `accept()`, dan namanya tetap terpakai selama itu. */
+    private fun closeCable(socket: LocalServerSocket) {
+        try {
+            Os.shutdown(socket.fileDescriptor, OsConstants.SHUT_RDWR)
+        } catch (_: Exception) {
+        }
+        try {
+            socket.close()
+        } catch (_: Exception) {
+        }
     }
 
     private fun isActive(connection: LaptopConnection): Boolean = active.get() === connection
@@ -354,8 +384,7 @@ class LaptopServer(private val context: Context) {
             }
             is LaptopMessage.Cursor -> {
                 if (!isActive(connection)) return
-                message.spot.source = connection
-                onCursor?.invoke(message.spot)
+                pointerCame(message.spot, connection)
             }
             is LaptopMessage.CursorPictureMsg -> {
                 if (isActive(connection)) onCursorPicture?.invoke(message.picture)
@@ -437,6 +466,7 @@ class LaptopServer(private val context: Context) {
         val features = connection.features
         queue.execute {
             startReporting(connection)
+            radio.hold(connection.isWireless)
             tell(Event.Playing(width, height, features))
             if (codec != "h264") {
                 tell(Event.Note("the laptop sends $codec, which is not supported yet"))
@@ -469,10 +499,7 @@ class LaptopServer(private val context: Context) {
 
     private fun startReporting(connection: LaptopConnection) {
         reporter?.cancel(false)
-        val scheduled = Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "blood-display.laporan").apply { isDaemon = true }
-        }
-        reporter = scheduled.scheduleAtFixedRate({
+        reporter = queue.scheduleAtFixedRate({
             val report = connection.stats.take()
             val message = json(
                 "type" to "stats",
@@ -484,6 +511,9 @@ class LaptopServer(private val context: Context) {
             report.delay95?.let { message.put("e2e95", rounded(it)) }
             report.decode50?.let { message.put("dec50", rounded(it)) }
             report.roundTrip?.let { message.put("rtt", rounded(it)) }
+            report.udp = connection.cursorKey?.confirmed == true
+            message.put("cur", rounded(report.pointers))
+            report.pointerGap95?.let { message.put("cur95", rounded(it)) }
             connection.send(message)
             tell(Event.Report(report))
         }, 2, 2, TimeUnit.SECONDS)
@@ -500,9 +530,12 @@ class LaptopServer(private val context: Context) {
         }
         queue.execute {
             connections.remove(connection)
-            if (!wasActive) return@execute
+            // Kabel yang dicabut dan Wi-Fi yang menggantikannya datang dari dua utas: yang sudah
+            // memutar layar tidak boleh ikut dihentikan.
+            if (!wasActive || active.get() != null) return@execute
             reporter?.cancel(false)
             reporter = null
+            radio.hold(false)
             tell(Event.Stopped(why))
         }
     }
