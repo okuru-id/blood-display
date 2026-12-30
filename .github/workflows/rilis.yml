@@ -1,7 +1,8 @@
 name: rilis
 # Mendorong tag versi langsung membangun dan menerbitkan rilis untuk umum:
 #   git tag v0.8.0 origin/main && git push origin v0.8.0
-# Tag harus sama dengan versi di linux/package.blood. Lihat docs/pengembangan.md.
+# Tag harus sama dengan versi di linux/package.blood, dan catatan rilisnya diambil dari
+# CHANGELOG.md. Lihat AGENTS.md dan docs/pengembangan.md.
 # Run workflow (tanpa tag) menjalankan semuanya kecuali penerbitannya.
 on:
   push:
@@ -28,14 +29,8 @@ jobs:
       - name: Cek
         run: |
           set -euo pipefail
-          versi() { sed -n 's/^ *version: "\(.*\)"/\1/p' "$1"; }
-          paket=$(versi linux/package.blood)
-          jendela=$(versi linux/gui/package.blood)
-          catatan=$(dpkg-parsechangelog -l linux/packaging/changelog -S Version)
-          if [ "$paket" != "$jendela" ] || [ "$paket" != "$catatan" ]; then
-            echo "::error::Versi di linux/ belum sama: package.blood $paket, gui/package.blood $jendela, packaging/changelog $catatan."
-            exit 1
-          fi
+          scripts/changelog.sh cek
+          paket=$(sed -n 's/^ *version: "\(.*\)"/\1/p' linux/package.blood)
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "$GITHUB_REF_NAME" != "v$paket" ]; then
               echo "::error::Tag $GITHUB_REF_NAME tidak cocok dengan versi $paket di linux/package.blood. Hapus tag ini, lalu pakai v$paket atau naikkan versinya."
@@ -46,7 +41,6 @@ jobs:
               exit 1
             fi
           fi
-          echo "Versi $paket"
 
   deb:
     name: Paket .deb
@@ -218,9 +212,12 @@ jobs:
           mv ipad/IpadDisplay.ipa "dist/$ipa"
           (cd dist && sha256sum "$deb" "$ipa" | tee SHA256SUMS.txt)
           repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
-          sebelumnya=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
           {
             echo "iPad sebagai layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi. Masih eksperimen."
+            echo
+            scripts/changelog.sh isi "$laptop"
+            echo
+            echo "### Berkas"
             echo
             echo "| Berkas | Untuk |"
             echo "|---|---|"
@@ -238,12 +235,6 @@ jobs:
             echo
             echo "App ini tidak bisa langsung dipasang. Tanda tangani dulu dengan sertifikat dan profil Apple milikmu, seperti di [petunjuk memasang lewat kabel]($repo/blob/$commit/ios/README.md#pasang-lewat-kabel-dari-ubuntu)."
             echo
-            if [ -n "$sebelumnya" ]; then
-              echo "### Perubahan sejak $sebelumnya"
-              echo
-              git log --no-merges --format='- %s' "$sebelumnya..HEAD" -- linux ios
-              echo
-            fi
             echo "Program laptop berlisensi [GPL-3.0]($repo/blob/$commit/linux/LICENSE). Lisensi app iPad belum dipilih."
           } > catatan.md
           cat catatan.md >> "$GITHUB_STEP_SUMMARY"

@@ -6,7 +6,7 @@ Satu aplikasi, dua cara memakai iPad di samping laptop GNOME:
   di iPad, lewat kabel atau Wi-Fi.
 - **Kendali iPad**: iPad tetap iPad, dan kursor serta keyboard laptop menyeberang ke sana lewat Bluetooth, tanpa app di iPad.
 
-Programnya ditulis dalam Blood. Versi 0.8.0, eksperimen.
+Programnya ditulis dalam Blood. Masih eksperimen.
 
 Bedanya layar tambahan ini dengan `od-sender`:
 
@@ -21,7 +21,7 @@ Bedanya layar tambahan ini dengan `od-sender`:
 Untuk Ubuntu 26.04 dengan GNOME (Wayland):
 
 ```sh
-sudo apt install ./blood-display_0.8.0_amd64.deb
+sudo apt install ./blood-display_*_amd64.deb
 ```
 
 Paket ini menggantikan paket `ipad-display` (nama lamanya) dan `ipad-control`; pengaturan dan iPad untuk

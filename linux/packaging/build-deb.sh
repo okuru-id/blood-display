@@ -27,7 +27,8 @@ install -Dm644 control/ipad-control.1 "$root/usr/share/man/man1/ipad-control.1"
 gzip -9n "$root/usr/share/man/man1/blood-display.1" "$root/usr/share/man/man1/ipad-control.1"
 install -m644 README.md "$doc/README.md"
 install -m644 packaging/copyright "$doc/copyright"
-gzip -9nc packaging/changelog >"$doc/changelog.gz"
+../scripts/changelog.sh debian >"$work/changelog"
+gzip -9nc "$work/changelog" >"$doc/changelog.gz"
 # The libraries the binary really links, with the versions it needs.
 printf 'Source: blood-display\n\nPackage: blood-display\nArchitecture: any\n' >"$work/debian/control"
 libs=$(cd "$work" && dpkg-shlibdeps -O "$root"/usr/bin/* | sed -n 's/^shlibs:Depends=//p')

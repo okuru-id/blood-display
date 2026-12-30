@@ -4,7 +4,7 @@
 
 Mendorong tag versi langsung membangun dan menerbitkan rilis, tanpa draf.
 
-1. Naikkan versi di `linux/package.blood`, `linux/gui/package.blood`, dan `linux/packaging/changelog`. Versi ini jadi versi rilisnya, juga kalau yang berubah hanya app iPad. Kalau `ios/` berubah, naikkan juga `MARKETING_VERSION` di proyeknya.
+1. Tulis catatan versinya di `CHANGELOG.md` dan naikkan nomor versinya, menurut [AGENTS.md](../AGENTS.md#menulis-changelog). Agent AI bisa mengerjakan langkah ini sendiri. `scripts/changelog.sh cek` memberi tahu apa yang masih kurang.
 2. Dorong ke `main`, lalu dorong tag-nya:
 
    ```sh
@@ -13,7 +13,7 @@ Mendorong tag versi langsung membangun dan menerbitkan rilis, tanpa draf.
    git push origin v0.8.0
    ```
 
-Workflow `rilis` memeriksa bahwa tag sama dengan versi di `linux/package.blood` dan commit-nya ada di `main`, membangun dan memasang `.deb` di Ubuntu bersih, mengambil app iPad yang lulus uji untuk kode `ios/` yang sama, lalu menerbitkan semuanya. Kalau build iPad-nya masih jalan, workflow menunggunya.
+Catatan di halaman rilis diambil dari `CHANGELOG.md`. Workflow `rilis` memeriksa bahwa tag sama dengan versi di `linux/package.blood` dan commit-nya ada di `main`, membangun dan memasang `.deb` di Ubuntu bersih, mengambil app iPad yang lulus uji untuk kode `ios/` yang sama, lalu menerbitkan semuanya. Kalau build iPad-nya masih jalan, workflow menunggunya.
 
 Rilis baru terlihat sesudah semua langkah lulus. Kalau gagal di tengah:
 

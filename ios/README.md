@@ -1,6 +1,6 @@
 # Blood Display (app iPad)
 
-App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). Versi 0.4.1 menampilkan layar laptop lewat kabel atau Wi-Fi (video H.264, penunjuk mouse terpisah, ikut berputar, menyambung ulang sendiri) dan mengirim sentuhan.
+App iPad untuk menjadikan iPad layar kedua Linux, pasangan dari program di [`linux/`](../linux/README.md). App ini menampilkan layar laptop lewat kabel atau Wi-Fi (video H.264, penunjuk mouse terpisah, ikut berputar, menyambung ulang sendiri) dan mengirim sentuhan.
 
 ## Pakai
 
