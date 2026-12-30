@@ -1,8 +1,8 @@
 #!/bin/sh
-# Membaca CHANGELOG.md, satu-satunya tempat catatan perubahan ditulis. Aturan menulisnya di AGENTS.md.
-#   scripts/changelog.sh cek          periksa CHANGELOG.md dan nomor versi sebelum rilis
-#   scripts/changelog.sh isi 0.8.0    catatan satu versi, dipakai di halaman rilis
-#   scripts/changelog.sh debian       semua versi dalam format Debian, dipakai di paket .deb
+# Membaca CHANGELOG.md (Inggris) dan CHANGELOG.id.md (Indonesia). Aturan menulisnya di AGENTS.md.
+#   scripts/changelog.sh cek             periksa kedua changelog dan nomor versi sebelum rilis
+#   scripts/changelog.sh isi 0.8.0 [id]  catatan satu versi, dipakai di halaman rilis
+#   scripts/changelog.sh debian          semua versi dalam format Debian, dipakai di paket .deb
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -19,7 +19,19 @@ isi() {
             for (i = 1; i <= n && baris[i] == "";) i++
             if (i > n) exit 1
             for (; i <= n; i++) print baris[i]
-        }' CHANGELOG.md
+        }' "CHANGELOG${2:+.$2}.md"
+}
+
+# Kerangka changelog: versi, bagian dalam bahasa Inggris, dan satu "-" per butir.
+kerangka() {
+    sed -n 's/^\(## .*\)/\1/p; s/^\(### .*\)/\1/p; s/^- .*/-/p' "$1" | sed '
+        s/^### Perlu dilakukan$/### Action needed/
+        s/^### Baru$/### Added/
+        s/^### Berubah$/### Changed/
+        s/^### Diperbaiki$/### Fixed/
+        s/^### Dihapus$/### Removed/
+        s/^### Keamanan$/### Security/
+        s/^### Belum teruji$/### Not yet tested/'
 }
 
 debian() {
@@ -48,8 +60,12 @@ cek() {
     [ "${atas%% *}" = "$paket" ] || gagal "Versi teratas di CHANGELOG.md adalah '$atas', padahal linux/package.blood $paket."
     salah=$(grep '^## ' CHANGELOG.md | grep -vxE '## [0-9]+\.[0-9]+\.[0-9]+ \([0-9]{4}-[0-9]{2}-[0-9]{2}\)' || true)
     [ -z "$salah" ] || gagal "Judul versi harus seperti '## 0.8.0 (2026-12-30)': $salah"
-    salah=$(grep '^### ' CHANGELOG.md | grep -vxE '### (Perlu dilakukan|Baru|Berubah|Diperbaiki|Dihapus|Keamanan|Belum teruji)' || true)
-    [ -z "$salah" ] || gagal "Bagian yang tidak dikenal di CHANGELOG.md: $salah"
+    for berkas in CHANGELOG.md CHANGELOG.id.md; do
+        salah=$(kerangka $berkas | grep '^### ' | grep -vxE '### (Action needed|Added|Changed|Fixed|Removed|Security|Not yet tested)' || true)
+        [ -z "$salah" ] || gagal "Bagian yang tidak dikenal di $berkas: $salah"
+    done
+    [ "$(kerangka CHANGELOG.md)" = "$(kerangka CHANGELOG.id.md)" ] ||
+        gagal "CHANGELOG.md dan CHANGELOG.id.md tidak sejajar: versi, tanggal, bagian, dan jumlah butirnya harus sama."
     isi "$paket" | grep -q '^- ' || gagal "Catatan $paket di CHANGELOG.md belum berisi butir."
 
     # App iPad yang berubah harus bernomor baru, supaya orang tahu perlu memasangnya lagi.
@@ -64,7 +80,7 @@ cek() {
 
 case ${1:-} in
     cek) cek ;;
-    isi) isi "${2:?nomor versi}" || gagal "Versi $2 tidak ada di CHANGELOG.md." ;;
+    isi) isi "${2:?nomor versi}" "${3:-}" || gagal "Versi $2 tidak ada di CHANGELOG${3:+.$3}.md." ;;
     debian) debian ;;
     *) sed -n '2,5s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

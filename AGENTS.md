@@ -1,12 +1,15 @@
 # Panduan untuk agent AI
 
-Blood Display menjadikan iPad layar kedua laptop Linux. `linux/` berisi program laptop (Blood dan C), `ios/` app iPad (Swift). Baca `linux/README.md` atau `ios/README.md` sebelum mengubah kodenya. Teks untuk pemakai, dokumentasi, dan pesan commit memakai bahasa Indonesia.
+Blood Display menjadikan iPad layar kedua laptop Linux. `linux/` berisi program laptop (Blood dan C), `ios/` app iPad (Swift). Baca `linux/README.md` atau `ios/README.md` sebelum mengubah kodenya. Bahasanya:
+
+- `README.md` dan `CHANGELOG.md` berbahasa Inggris dan dilihat orang lebih dulu. `README.id.md` dan `CHANGELOG.id.md` adalah pasangannya dalam bahasa Indonesia. Setiap perubahan masuk ke keduanya dalam commit yang sama.
+- `install.sh` dan perintah di terminal berbahasa Inggris. Jendela di laptop, app iPad, dokumentasi lain, dan pesan commit berbahasa Indonesia.
 
 Repo ini publik. Jangan menulis nama tim atau perusahaan, ID perangkat, sertifikat, kunci, alamat jaringan, atau data pribadi di berkas, commit, maupun changelog.
 
 ## Menulis changelog
 
-Catatan perubahan ditulis sekali saja, di `CHANGELOG.md`. Halaman rilis di GitHub dan changelog di paket `.deb` dibuat dari situ. Jangan menyunting `linux/packaging/changelog.lama`; itu arsip sebelum 0.8.0.
+Catatan perubahan hanya ditulis di `CHANGELOG.md` (Inggris) dan `CHANGELOG.id.md` (Indonesia). Halaman rilis di GitHub dibuat dari keduanya, dan changelog di paket `.deb` dari yang Inggris. Jangan menyunting `linux/packaging/changelog.lama`; itu arsip sebelum 0.8.0.
 
 Kerjakan ini saat diminta membuat changelog atau menyiapkan versi baru.
 
@@ -33,7 +36,7 @@ Nomornya satu untuk seluruh rilis, juga kalau yang berubah hanya app iPad.
 
 ### 3. Tulis catatannya
 
-Tambahkan bagian baru di atas versi sebelumnya:
+Tambahkan bagian baru di atas versi sebelumnya, di kedua berkas. Di `CHANGELOG.id.md`:
 
 ```markdown
 ## 0.9.0 (2027-01-15)
@@ -57,20 +60,46 @@ Satu kalimat tentang inti versi ini. Boleh dikosongkan.
 - Suara lewat Wi-Fi baru dicoba di simulator.
 ```
 
+Pasangannya di `CHANGELOG.md`:
+
+```markdown
+## 0.9.0 (2027-01-15)
+
+One sentence on what this version is about. May be left out.
+
+### Action needed
+
+- Reinstall the iPad app, because sound needs app 0.5.0.
+
+### Added
+
+- The laptop's sound can play on the iPad. Choose **iPad** as the sound output in Ubuntu.
+
+### Fixed
+
+- The picture no longer stops for a few seconds when the cable is unplugged.
+
+### Not yet tested
+
+- Sound over Wi-Fi has only been tried in a simulator.
+```
+
 Isi contoh di atas karangan. Pakai hanya bagian yang ada isinya, dengan nama persis dan urutan ini:
 
-| Bagian | Isi |
-|---|---|
-| `Perlu dilakukan` | yang harus dilakukan pemakai saat memperbarui, termasuk memasang ulang app iPad atau memasangkan ulang |
-| `Baru` | yang sebelumnya tidak bisa |
-| `Berubah` | yang sekarang bekerja dengan cara lain |
-| `Diperbaiki` | masalah yang hilang, disebut dari gejalanya |
-| `Dihapus` | yang tidak ada lagi |
-| `Keamanan` | perbaikan yang menyangkut keamanan |
-| `Belum teruji` | yang ikut dirilis tapi belum dicoba di perangkat sungguhan |
+| Inggris | Indonesia | Isi |
+|---|---|---|
+| `Action needed` | `Perlu dilakukan` | yang harus dilakukan pemakai saat memperbarui, termasuk memasang ulang app iPad atau memasangkan ulang |
+| `Added` | `Baru` | yang sebelumnya tidak bisa |
+| `Changed` | `Berubah` | yang sekarang bekerja dengan cara lain |
+| `Fixed` | `Diperbaiki` | masalah yang hilang, disebut dari gejalanya |
+| `Removed` | `Dihapus` | yang tidak ada lagi |
+| `Security` | `Keamanan` | perbaikan yang menyangkut keamanan |
+| `Not yet tested` | `Belum teruji` | yang ikut dirilis tapi belum dicoba di perangkat sungguhan |
 
 Aturannya:
 
+- Kedua bahasa memuat fakta yang sama, dengan versi, tanggal, bagian, urutan, dan jumlah butir yang sama. Terjemahkan maknanya, bukan kata per kata. Kalau keduanya berbeda, periksa lagi diff-nya dan betulkan yang salah; jangan menganggap salah satunya pasti benar.
+- Nama tombol di jendela dan app tetap seperti di layar. Di teks Inggris, tambahkan artinya: **Sambungkan** (connect).
 - Tulis untuk pemakai, bukan pengembang. Sebut apa yang ia lihat atau bisa lakukan, bukan nama berkas, fungsi, atau commit. Sebut perintah dan tombol persis seperti tampil di layar.
 - Satu butir satu perubahan, dalam satu baris, paling banyak dua kalimat pendek. Gabungkan beberapa commit untuk hal yang sama.
 - Lewatkan perapian kode, uji, workflow, dan dokumentasi, kecuali pemakai merasakannya.
@@ -94,12 +123,13 @@ Aturannya:
 ```sh
 scripts/changelog.sh cek
 scripts/changelog.sh isi 0.9.0
+scripts/changelog.sh isi 0.9.0 id
 ```
 
-Perintah pertama harus menjawab `Siap: ...`. Perintah kedua menampilkan catatan seperti di halaman rilis: baca sekali lagi dan cocokkan tiap butir dengan diff-nya.
+Perintah pertama harus menjawab `Siap: ...`. Dua perintah berikutnya menampilkan catatan seperti di halaman rilis: cocokkan tiap butir dengan diff-nya dan dengan bahasa satunya. Pemeriksaan otomatis hanya melihat kerangkanya, bukan artinya.
 
 ### 6. Serahkan
 
-Commit dengan judul seperti `Blood Display 0.9.0`. Tunjukkan catatannya ke pemilik repo, dan sebut apa saja yang kamu masukkan ke `Belum teruji`.
+Commit dengan judul seperti `Blood Display 0.9.0`. Tunjukkan catatannya, dalam kedua bahasa, ke pemilik repo, dan sebut apa saja yang kamu masukkan ke `Belum teruji`.
 
 **Jangan membuat atau mendorong tag tanpa diminta.** Tag `v0.9.0` langsung menerbitkan rilis untuk semua orang, dan versi yang sudah terbit tidak bisa ditimpa. Kalau pemilik repo memintanya, ikuti [Membuat rilis](docs/pengembangan.md#membuat-rilis).

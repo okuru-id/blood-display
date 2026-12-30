@@ -2,7 +2,7 @@ name: rilis
 # Mendorong tag versi langsung membangun dan menerbitkan rilis untuk umum:
 #   git tag v0.8.0 origin/main && git push origin v0.8.0
 # Tag harus sama dengan versi di linux/package.blood, dan catatan rilisnya diambil dari
-# CHANGELOG.md. Lihat AGENTS.md dan docs/pengembangan.md.
+# CHANGELOG.md dan CHANGELOG.id.md. Lihat AGENTS.md dan docs/pengembangan.md.
 # Run workflow (tanpa tag) menjalankan semuanya kecuali penerbitannya.
 on:
   push:
@@ -212,30 +212,42 @@ jobs:
           mv ipad/IpadDisplay.ipa "dist/$ipa"
           (cd dist && sha256sum "$deb" "$ipa" | tee SHA256SUMS.txt)
           repo=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+          readme=$repo/blob/$commit/README
           {
-            echo "iPad sebagai layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi. Masih eksperimen."
+            echo "Turn an iPad into a second screen for your Linux laptop, over the cable or encrypted Wi-Fi. Still experimental."
             echo
             scripts/changelog.sh isi "$laptop"
             echo
-            echo "### Berkas"
+            echo "### Files"
             echo
-            echo "| Berkas | Untuk |"
+            echo "| File | For |"
             echo "|---|---|"
-            echo "| \`$deb\` | laptop: Ubuntu 26.04 dengan GNOME (Wayland), amd64 |"
-            echo "| \`$ipa\` | iPad: iPadOS $ipados atau lebih baru, **belum ditandatangani** |"
-            echo "| \`SHA256SUMS.txt\` | untuk memeriksa unduhan: \`sha256sum -c SHA256SUMS.txt\` |"
+            echo "| \`$deb\` | laptop: Ubuntu 26.04 with GNOME (Wayland), amd64 |"
+            echo "| \`$ipa\` | iPad: iPadOS $ipados or later, **not signed** |"
+            echo "| \`SHA256SUMS.txt\` | to check the downloads: \`sha256sum -c SHA256SUMS.txt\` |"
             echo
-            echo "### Memasang di laptop"
+            echo "### Install"
             echo
-            echo '```sh'
-            echo "sudo apt install ./$deb"
-            echo '```'
+            echo "- **Laptop:** \`sudo apt install ./$deb\`"
+            echo "- **iPad:** the app cannot be installed as it is. Sign it with your own Apple account first, as described in [On the iPad]($readme.md#on-the-ipad)."
             echo
-            echo "### Memasang di iPad"
+            echo "The laptop program is licensed under [GPL-3.0]($repo/blob/$commit/linux/LICENSE). No license has been chosen yet for the iPad app."
             echo
-            echo "App ini tidak bisa langsung dipasang. Tanda tangani dulu dengan sertifikat dan profil Apple milikmu, seperti di [petunjuk memasang lewat kabel]($repo/blob/$commit/ios/README.md#pasang-lewat-kabel-dari-ubuntu)."
+            echo "<details>"
+            echo "<summary><b>Bahasa Indonesia</b></summary>"
+            echo
+            echo "iPad sebagai layar kedua laptop Linux, lewat kabel atau Wi-Fi yang bersandi. Masih eksperimen."
+            echo
+            scripts/changelog.sh isi "$laptop" id
+            echo
+            echo "### Memasang"
+            echo
+            echo "- **Laptop:** \`sudo apt install ./$deb\` di Ubuntu 26.04 dengan GNOME (Wayland)"
+            echo "- **iPad:** \`$ipa\` belum ditandatangani, jadi tidak bisa langsung dipasang. Tanda tangani dulu dengan akun Apple milikmu, seperti di [Di iPad]($readme.id.md#di-ipad)."
             echo
             echo "Program laptop berlisensi [GPL-3.0]($repo/blob/$commit/linux/LICENSE). Lisensi app iPad belum dipilih."
+            echo
+            echo "</details>"
           } > catatan.md
           cat catatan.md >> "$GITHUB_STEP_SUMMARY"
           echo "JUDUL=Blood Display $laptop" >> "$GITHUB_ENV"

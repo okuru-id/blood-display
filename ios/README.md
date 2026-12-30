@@ -35,7 +35,7 @@ Job `uji` menjalankan app di simulator iPad, dengan `uji/uji_simulator.py` sebag
 
 ## Pasang lewat kabel dari Ubuntu
 
-Bagian ini memasang build terakhir dari `main` dan butuh akun GitHub. Untuk app dari rilis, tanpa akun GitHub, lihat [Memasang di iPad](../README.md#di-ipad).
+Bagian ini memasang build terakhir dari `main` dan butuh akun GitHub. Untuk app dari rilis, tanpa akun GitHub, lihat [Memasang di iPad](../README.id.md#di-ipad).
 
 Dengan cara ini app bertanda tangan tidak pernah keluar dari laptop. Sekali saja:
 

@@ -1,52 +1,52 @@
 #!/bin/sh
-# Memasang Blood Display di laptop dari rilis terbaru:
+# Installs Blood Display on the laptop, from the latest release:
 #   curl -fsSL https://raw.githubusercontent.com/okuru-id/ipad-display/main/install.sh | sh
-# Semuanya di dalam fungsi, supaya unduhan yang terputus di tengah tidak menjalankan apa pun.
+# Everything is in a function, so that a download cut off halfway runs nothing.
 set -eu
 
-berhenti() {
-    echo "Berhenti: $*" >&2
+fail() {
+    echo "Stopped: $*" >&2
     exit 1
 }
 
-pasang() {
-    rilis=https://github.com/okuru-id/ipad-display/releases
+install() {
+    releases=https://github.com/okuru-id/ipad-display/releases
 
-    [ "$(uname -s)" = Linux ] || berhenti "program ini untuk laptop Linux. Cara memasang di iPad ada di README."
-    versi=$(. /etc/os-release 2>/dev/null && echo "${UBUNTU_CODENAME:-}") || versi=
-    [ "$versi" = resolute ] ||
-        berhenti "paketnya dibuat untuk Ubuntu 26.04. Untuk sistem lain, bangun dari sumber: lihat linux/README.md di repo."
-    [ "$(dpkg --print-architecture)" = amd64 ] || berhenti "paketnya hanya ada untuk amd64 (Intel atau AMD 64-bit)."
+    [ "$(uname -s)" = Linux ] || fail "this program is for Linux laptops. The README says how to install on the iPad."
+    codename=$(. /etc/os-release 2>/dev/null && echo "${UBUNTU_CODENAME:-}") || codename=
+    [ "$codename" = resolute ] ||
+        fail "the package is made for Ubuntu 26.04. On other systems, build from source: see linux/README.md in the repository."
+    [ "$(dpkg --print-architecture)" = amd64 ] || fail "the package only exists for amd64 (64-bit Intel or AMD)."
     if [ "$(id -u)" = 0 ]; then
         sudo=
     else
-        command -v sudo >/dev/null || berhenti "butuh sudo, atau jalankan sebagai root."
+        command -v sudo >/dev/null || fail "sudo is needed, or run this as root."
         sudo=sudo
     fi
 
     dir=$(mktemp -d)
     trap 'rm -rf "$dir"' EXIT
     trap 'exit 1' HUP INT TERM
-    chmod 755 "$dir" # apt membaca paketnya sebagai pengguna lain
+    chmod 755 "$dir" # apt reads the package as another user
     cd "$dir"
 
-    curl -fsSL --retry 3 -o SHA256SUMS.txt "$rilis/latest/download/SHA256SUMS.txt" ||
-        berhenti "rilis terbaru tidak bisa diunduh. Periksa internetmu, atau buka $rilis"
+    curl -fsSL --retry 3 -o SHA256SUMS.txt "$releases/latest/download/SHA256SUMS.txt" ||
+        fail "the latest release cannot be downloaded. Check your internet connection, or open $releases"
     grep '  blood-display_[0-9A-Za-z.+~-]*_amd64\.deb$' SHA256SUMS.txt >deb.txt && [ "$(wc -l <deb.txt)" -eq 1 ] ||
-        berhenti "rilis terbaru tidak berisi tepat satu paket .deb. Buka $rilis"
+        fail "the latest release does not hold exactly one .deb package. Open $releases"
     deb=$(sed 's/^.*  //' deb.txt)
-    echo "Mengunduh $deb"
-    curl -fsSL --retry 3 -o "$deb" "$rilis/latest/download/$deb" || berhenti "$deb gagal diunduh."
-    sha256sum -c --quiet deb.txt || berhenti "$deb rusak atau tidak sama dengan yang dirilis."
+    echo "Downloading $deb"
+    curl -fsSL --retry 3 -o "$deb" "$releases/latest/download/$deb" || fail "$deb could not be downloaded."
+    sha256sum -c --quiet deb.txt || fail "$deb is damaged or is not the released file."
 
-    echo "Memasang dengan apt${sudo:+ (sudo bisa meminta passwordmu)}"
+    echo "Installing with apt${sudo:+ (sudo may ask for your password)}"
     $sudo apt-get update -q </dev/null
-    $sudo apt-get install -y -q "$dir/$deb" </dev/null || berhenti "apt gagal memasang $deb."
+    $sudo apt-get install -y -q "$dir/$deb" </dev/null || fail "apt could not install $deb."
 
     echo
-    echo "Selesai. Buka Blood Display dari menu aplikasi."
-    echo "Kalau versi lamanya masih jalan, pilih Keluar di ikon tray dulu."
-    echo "App iPad-nya dipasang terpisah: https://github.com/okuru-id/ipad-display#di-ipad"
+    echo "Done. Open Blood Display from the app menu."
+    echo "If an older version is still running, choose Keluar (quit) in its tray icon first."
+    echo "The iPad app is installed separately: https://github.com/okuru-id/ipad-display#on-the-ipad"
 }
 
-pasang
+install
