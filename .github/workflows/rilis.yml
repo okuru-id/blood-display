@@ -123,15 +123,21 @@ jobs:
           name: deb
           path: dist
       - name: Ambil app iPad yang sudah lulus uji
-        # Memakai build yang sama dengan ios/scripts/pasang.sh, jadi tidak perlu antre mesin Mac lagi.
+        # Memakai build dari workflow ipad untuk kode ios/ yang sama, jadi tidak perlu antre mesin Mac lagi.
         run: |
           set -euo pipefail
-          read -r run commit < <(gh run list --workflow ipad.yml --branch main --status success --limit 1 \
-            --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
-          if ! git diff --quiet "$commit" HEAD -- ios ':(exclude)*.md' ':(exclude)ios/scripts' ':(exclude)ios/blood-core'; then
-            echo "::error::Kode ios/ berubah sejak build iPad terakhir yang lulus ($run). Tunggu atau ulangi workflow ipad di main dulu."
+          run=
+          while read -r nomor commit; do
+            if git diff --quiet "$commit" HEAD -- ios ':(exclude)*.md' ':(exclude)ios/scripts' ':(exclude)ios/blood-core' 2>/dev/null; then
+              run=$nomor
+              break
+            fi
+          done < <(gh run list --workflow ipad.yml --status success --limit 20 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+          if [ -z "$run" ]; then
+            echo "::error::Belum ada build iPad yang lulus uji untuk kode ios/ ini. Tunggu atau ulangi workflow ipad dulu."
             exit 1
           fi
+          echo "Memakai build iPad $run"
           gh run download "$run" --name ipad --dir ipad || {
             echo "::error::Build iPad $run sudah dihapus GitHub (disimpan 30 hari). Jalankan workflow ipad di main dulu."
             exit 1
