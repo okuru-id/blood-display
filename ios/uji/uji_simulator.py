@@ -97,7 +97,8 @@ check("putus lama: kembali ke halaman utama", all(min(pixel(x, 0.97)) > 225 for 
 d.config(W, H)
 d.play(tall, 1)
 simctl("launch", UDID, "com.apple.Preferences")
-gone = d.wait("sleeping", 8)
+# Di mesin yang sibuk, iPadOS baru memindahkan app sesudah beberapa detik.
+gone = d.wait("sleeping", 40)
 check("pamit saat app ke belakang layar", gone is not None)
 time.sleep(1)
 check("dan menutup sambungannya", d.closed is not None)

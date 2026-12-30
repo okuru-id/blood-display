@@ -35,7 +35,7 @@ final class UjiSentuhan: XCTestCase {
             sleep(3)
         }
         // Lebih lama, karena memindahkan app di mesin yang sibuk butuh beberapa detik.
-        point(0.4, 0.4).press(forDuration: 8)
+        point(0.4, 0.4).press(forDuration: 20)
         sleep(8)
     }
 

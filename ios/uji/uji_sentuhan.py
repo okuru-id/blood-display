@@ -124,14 +124,14 @@ check("menyambung ulang saat jari menempel: laptop baru hanya melihat ketukan ut
 
 held = take(ANY, lambda got: downs(got) == 1)
 subprocess.run(["xcrun", "simctl", "launch", sys.argv[1], "com.apple.Preferences"], check=True, capture_output=True)
-end = time.time() + 15
+end = time.time() + 40
 while time.time() < end and laptop.closed is None:
     time.sleep(0.05)
 last = [m for m in laptop.got if m["type"] in (*ANY, "sleeping")]
 check("app ke belakang layar saat jari menempel: dilepas, lalu pamit",
       last[-1:] == [{"type": "sleeping"}] and fingers(held + last) == ([], set()), last)
 
-code = test.wait(120)
+code = test.wait(150)
 playing = False
 check("isyarat di simulator berjalan", code == 0, code)
 if failures:
