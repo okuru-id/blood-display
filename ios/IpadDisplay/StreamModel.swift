@@ -81,7 +81,7 @@ final class StreamModel: ObservableObject {
     func checkPairing() { server.desk.tick() }
 
     func forget(_ laptop: PairedLaptops.Laptop) {
-        log.add("laptop dihapus dari daftar Wi-Fi: \(laptop.name)")
+        log.add(String(localized: "laptop removed from the Wi-Fi list: \(laptop.name)"))
         server.forget(laptop)
     }
 
@@ -110,7 +110,7 @@ final class StreamModel: ObservableObject {
         resize = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            self?.log.add("layar menjadi \(new.width)x\(new.height)")
+            self?.log.add(String(localized: "the window is now \("\(new.width)x\(new.height)")"))
             self?.server.update(new)
         }
     }
@@ -137,13 +137,13 @@ final class StreamModel: ObservableObject {
     private func handle(_ event: LaptopServer.Event) {
         switch event {
         case .listening:
-            log.add("menunggu laptop di port \(Wire.port)")
+            log.add(String(localized: "waiting for the laptop on port \(String(Wire.port))"))
             if !isPlaying { state = .waiting }
         case let .cannotListen(why):
             log.add(why)
             state = .blocked(why)
         case let .playing(width, height, features):
-            log.add("menerima layar laptop \(width)x\(height)")
+            log.add(String(localized: "receiving the laptop's screen, \("\(width)x\(height)")"))
             screen.videoSize = CGSize(width: width, height: height)
             input.pictureSize = screen.videoSize
             input.reset()
@@ -158,18 +158,18 @@ final class StreamModel: ObservableObject {
             state = .playing(width: width, height: height)
             UIApplication.shared.isIdleTimerDisabled = true
         case let .stopped(why):
-            log.add("sambungan selesai: \(why)")
+            log.add(String(localized: "connection ended: \(why)"))
             // Sesudah app ke belakang layar, semuanya sudah dibereskan.
             guard active, isPlaying else { return }
             holdLastPicture()
         case let .wifi(.ready(port)):
             wifiTrouble = nil
-            log.add("Wi-Fi siap di port \(port)")
+            log.add(String(localized: "Wi-Fi ready on port \(String(port))"))
         case let .wifi(.trouble(why)):
             if wifiTrouble != why { log.add(why) }
             wifiTrouble = why
         case let .paired(name):
-            log.add("laptop dipasangkan: \(name)")
+            log.add(String(localized: "laptop paired: \(name)"))
         case let .note(text):
             log.add(text)
         case let .report(report):

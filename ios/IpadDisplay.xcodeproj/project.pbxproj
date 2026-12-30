@@ -129,11 +129,11 @@
 				};
 			};
 			buildConfigurationList = A1000000000000000000000B /* Build configuration list for PBXProject "IpadDisplay" */;
-			developmentRegion = id;
+			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				id,
 				en,
+				id,
 				Base,
 			);
 			mainGroup = A10000000000000000000004;

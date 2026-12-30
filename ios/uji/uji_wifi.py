@@ -21,10 +21,10 @@ folder = tempfile.mkdtemp()
 known, stranger = Certificate(folder, "dikenal"), Certificate(folder, "asing")
 
 
-def relaunch(**env):
+def relaunch(*arguments, **env):
     subprocess.run(["xcrun", "simctl", "terminate", UDID, BUNDLE], capture_output=True)
     time.sleep(0.5)
-    simctl("launch", UDID, BUNDLE, env={**os.environ, **{f"SIMCTL_CHILD_{k}": v for k, v in env.items()}})
+    simctl("launch", UDID, BUNDLE, *arguments, env={**os.environ, **{f"SIMCTL_CHILD_{k}": v for k, v in env.items()}})
     Laptop(30).s.close()
 
 
@@ -119,6 +119,13 @@ check("membawa nomor iPad dan kunci kursor", isinstance(hello, dict) and len(hel
 time.sleep(1)
 check("halaman utama sesudah terpasang", showing_home(screenshot("terpasang")))
 check("sekali terpasang, halamannya tutup", wifi_laptop(stranger).wait("pairingNeeded") == {"type": "pairingNeeded", "open": False})
+
+# Bahasa lain: pasangannya tetap, dan yang dikirim ke laptop tidak ikut berubah bahasa.
+relaunch("-AppleLanguages", "(id)", UJI_KODE=str(CODE))
+z = wifi_laptop(known)
+before, hello = hello, z.wait("hello")
+check("app berganti bahasa: laptop tetap dikenal", hello is not None, z.got[:2])
+check("salamnya sama dalam bahasa lain", hello is not None and {**hello, "cursorKey": 0, "cursorPort": 0} == {**before, "cursorKey": 0, "cursorPort": 0}, hello)
 
 # Sesudah app dibuka ulang, pasangannya masih dikenal.
 relaunch(UJI_KODE=str(CODE))

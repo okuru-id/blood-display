@@ -1,0 +1,38 @@
+/// The two languages of the window. Both texts stand side by side where they are used, so neither can be
+/// forgotten; `reason` and `control_reason` do the same for what the commands report in English.
+///
+/// SPDX-License-Identifier: GPL-3.0-only
+namespace ipad_display_gui
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Lang { En, Id }
+
+/// The text in this language.
+pub fn Lang.t(l: Lang, en: str, id: str) -> str { if l == .Id { id.clone() } else { en.clone() } }
+
+/// The language a list like "ja:id_ID:en" asks for first; `.None` when it names neither of ours.
+priv fn first_of(list: str) -> Option<Lang> {
+    for name in list.split(":") {
+        let two = name.split("_")[0].split(".")[0].split("@")[0]
+        if two == "id" { return .Some(.Id) }
+        if two == "en" { return .Some(.En) }
+    }
+    .None
+}
+
+/// The language of the desktop, chosen as GTK does it: `list` is LANGUAGE, `locale` the first of LC_ALL,
+/// LC_MESSAGES and LANG that is set. Without a wish for Indonesian it is English.
+pub fn language(list: str, locale: str) -> Lang {
+    let plain = locale.split(".")[0]
+    // A computer without a language takes no list of them either.
+    if plain.is_empty() || plain == "C" || plain == "POSIX" { return .En }
+    first_of(list) ?? (first_of(locale) ?? .En)
+}
+
+pub fn read_language() -> Lang needs { std.sys.Env } {
+    let locale = ""
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if locale.is_empty() { locale = std.sys.Env.var(name) ?? "" }
+    }
+    language(std.sys.Env.var("LANGUAGE") ?? "", locale)
+}

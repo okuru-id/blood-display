@@ -39,27 +39,49 @@ final class UjiSentuhan: XCTestCase {
         sleep(8)
     }
 
-    /// Menyalakan Wi-Fi, melihat kode pemasangan, lalu mematikannya lagi.
+    /// Menyalakan Wi-Fi, melihat kode pemasangan, lalu mematikannya lagi, dalam kedua bahasa. iPad yang
+    /// berbahasa lain mendapat bahasa Inggris, kecuali Indonesia ada di daftar bahasanya.
     func testPasangkan() throws {
         continueAfterFailure = false
+        try pasangkan("en", bahasa: "en", "Wi-Fi connection", "Pair a laptop", "Close", "Log")
+        try pasangkan("id", bahasa: "id", "Sambungan Wi-Fi", "Pasangkan laptop", "Tutup", "Catatan")
+        try pasangkan("ja", bahasa: "ja", "Wi-Fi connection", "Pair a laptop", "Close", "Log")
+        try pasangkan("ja-id", bahasa: "ja, id, en", "Sambungan Wi-Fi", "Pasangkan laptop", "Tutup", "Catatan")
+    }
+
+    private func pasangkan(_ nama: String, bahasa: String, _ sakelar: String, _ pasang: String, _ tutup: String, _ catatan: String) throws {
         let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(\(bahasa))"]
         app.launch()
-        let wifi = app.switches["Sambungan Wi-Fi"].firstMatch
-        XCTAssertTrue(wifi.waitForExistence(timeout: 30))
+        let wifi = app.switches[sakelar].firstMatch
+        XCTAssertTrue(wifi.waitForExistence(timeout: 30), nama)
         let knob = wifi.switches.firstMatch.exists ? wifi.switches.firstMatch : wifi
-        let pair = app.buttons["Pasangkan laptop"].firstMatch
+        let pair = app.buttons[pasang].firstMatch
         // Uji sebelumnya mungkin meninggalkannya menyala.
         if pair.exists { knob.tap() }
-        XCTAssertTrue(pair.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(pair.waitForNonExistence(timeout: 10), nama)
+        try potret("\(nama)-utama")
         knob.tap()
-        XCTAssertTrue(pair.waitForExistence(timeout: 10))
+        XCTAssertTrue(pair.waitForExistence(timeout: 10), nama)
         pair.tap()
         let six = NSPredicate(format: "label MATCHES %@", "([0-9] ){5}[0-9]")
-        XCTAssertTrue(app.staticTexts.matching(six).firstMatch.waitForExistence(timeout: 10))
-        app.buttons["Tutup"].firstMatch.tap()
-        XCTAssertTrue(pair.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(six).firstMatch.waitForExistence(timeout: 10), nama)
+        sleep(1)
+        try potret("\(nama)-kode")
+        app.buttons[tutup].firstMatch.tap()
+        XCTAssertTrue(pair.waitForExistence(timeout: 10), nama)
         sleep(1)
         knob.tap()
-        XCTAssertTrue(pair.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(pair.waitForNonExistence(timeout: 10), nama)
+        app.swipeUp()
+        XCTAssertTrue(app.staticTexts[catatan].firstMatch.waitForExistence(timeout: 10), nama)
+        sleep(1)
+        try potret("\(nama)-catatan")
+        app.terminate()
+    }
+
+    /// Simulator berbagi berkas dengan Mac-nya, jadi workflow bisa mengambil gambarnya dari sini.
+    private func potret(_ nama: String) throws {
+        try XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/bahasa-\(nama).png"))
     }
 }

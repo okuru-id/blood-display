@@ -69,7 +69,7 @@ final class WifiListener {
 
     private func listen(on port: NWEndpoint.Port) {
         guard let parameters = parameters(), let listener = try? NWListener(using: parameters, on: port) else {
-            onEvent?(.trouble("Wi-Fi tidak bisa dibuka."))
+            onEvent?(.trouble(String(localized: "Wi-Fi could not be opened.")))
             return
         }
         listener.service = NWListener.Service(type: Self.service, txtRecord: NWTXTRecord(["v": "1", "id": id]))
@@ -130,8 +130,8 @@ final class WifiListener {
     private static func explain(_ error: NWError) -> String {
         // -65570: iPadOS menolak karena izin Jaringan Lokal belum diberikan.
         if case let .dns(code) = error, code == -65570 {
-            return "iPadOS belum mengizinkan jaringan lokal. Hidupkan di Pengaturan > Privasi & Keamanan > Jaringan Lokal."
+            return String(localized: "iPadOS has not allowed local network access yet. Turn it on in Settings > Privacy & Security > Local Network.")
         }
-        return "Wi-Fi belum siap: \(error.localizedDescription)"
+        return String(localized: "Wi-Fi is not ready yet: \(error.localizedDescription)")
     }
 }

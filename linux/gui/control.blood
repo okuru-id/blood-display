@@ -54,25 +54,25 @@ pub fn control_words(ch: Choice) -> Vec<str> {
     ["--side", side, "--pad", pad, "--speed", pace_word(ch.pace)]
 }
 
-priv fn edge_name(edge: u32) -> str { match edge { 0 => "kanan", 1 => "kiri", 2 => "atas", _ => "bawah" } }
-priv fn way_back(edge: u32) -> str { match edge { 0 => "kiri", 1 => "kanan", 2 => "bawah", _ => "atas" } }
+priv fn edge_name(l: Lang, edge: u32) -> str { match edge { 0 => l.t("right", "kanan"), 1 => l.t("left", "kiri"), 2 => l.t("top", "atas"), _ => l.t("bottom", "bawah") } }
+priv fn way_back(l: Lang, edge: u32) -> str { match edge { 0 => l.t("to the left", "ke kiri"), 1 => l.t("to the right", "ke kanan"), 2 => l.t("down", "ke bawah"), _ => l.t("up", "ke atas") } }
 
-/// The command's English reasons in words for the window.
-pub fn control_reason(why: str) -> str {
-    if why.contains("Bluetooth is off") || why.contains("was turned off") { return "Bluetooth laptop mati. Nyalakan di menu cepat GNOME." }
-    if why.contains("no Bluetooth adapter") || why.contains("adapter is gone") { return "Bluetooth laptop tidak ketemu." }
-    if why.contains("cannot act as a Bluetooth LE") { return "Bluetooth laptop ini tidak bisa jadi keyboard dan mouse." }
-    if why.contains("service stopped") || why.contains("system bus closed") { return "Layanan Bluetooth sedang mulai ulang." }
-    if why.contains("no input capture") { return "Butuh GNOME 50 di Wayland untuk mode ini." }
-    if why.contains("within 3 minutes") { return "Tidak ada iPad yang dipasangkan dalam 3 menit." }
-    if why.contains("no outer edge") { return "Sisi itu tidak punya tepi luar. Pilih letak iPad yang lain." }
+/// The command's reasons, which are always English, in words for the window.
+pub fn control_reason(l: Lang, why: str) -> str {
+    if why.contains("Bluetooth is off") || why.contains("was turned off") { return l.t("This laptop's Bluetooth is off. Turn it on in GNOME's quick settings.", "Bluetooth laptop mati. Nyalakan di menu cepat GNOME.") }
+    if why.contains("no Bluetooth adapter") || why.contains("adapter is gone") { return l.t("No Bluetooth found on this laptop.", "Bluetooth laptop tidak ketemu.") }
+    if why.contains("cannot act as a Bluetooth LE") { return l.t("This laptop's Bluetooth can't act as a keyboard and mouse.", "Bluetooth laptop ini tidak bisa jadi keyboard dan mouse.") }
+    if why.contains("service stopped") || why.contains("system bus closed") { return l.t("The Bluetooth service is restarting.", "Layanan Bluetooth sedang mulai ulang.") }
+    if why.contains("no input capture") { return l.t("This mode needs GNOME 50 on Wayland.", "Butuh GNOME 50 di Wayland untuk mode ini.") }
+    if why.contains("within 3 minutes") { return l.t("No iPad was paired within 3 minutes.", "Tidak ada iPad yang dipasangkan dalam 3 menit.") }
+    if why.contains("no outer edge") { return l.t("That side has no outer edge. Choose another iPad position.", "Sisi itu tidak punya tepi luar. Pilih letak iPad yang lain.") }
     brief(why)
 }
 
 /// A pairing code in two groups, as the iPad shows it too.
 pub fn spaced(code: str) -> str { if code.len() == 6 { "${code[..3]} ${code[3..]}" } else { code.clone() } }
 
-pub fn build_control(parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
+pub fn build_control(l: Lang, parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
     let page = Gtk.box(1, 20)
     Gtk.append(parent, page)
     Gtk.visible(page, 0)
@@ -98,7 +98,7 @@ pub fn build_control(parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
     let main = Gtk.button(c(""))
     Gtk.css(main, c("pill"))
     Gui.on(main, c("clicked"), ID_CONTROL)
-    let no = Gtk.button(c("Tidak sama"))
+    let no = Gtk.button(c(l.t("No match", "Tidak sama")))
     Gtk.css(no, c("pill"))
     Gui.on(no, c("clicked"), ID_NO)
     Gtk.append(buttons, no)
@@ -111,7 +111,7 @@ pub fn build_control(parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
     Gtk.css(rescue, c("rescue"))
     let keys = Gtk.keys(c("<Super><Shift>Escape"))
     Gtk.halign(keys, CENTER)
-    let what = Gtk.label(c("Selalu mengembalikan kursor ke laptop"))
+    let what = Gtk.label(c(l.t("Always brings the pointer back to the laptop", "Selalu mengembalikan kursor ke laptop")))
     Gtk.wrap(what, 1)
     Gtk.justify(what, 2)
     Gtk.append(rescue, keys)
@@ -119,14 +119,14 @@ pub fn build_control(parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
     Gtk.append(page, rescue)
 
     let settings = Gtk.group()
-    Gtk.group_title(settings, c("Pengaturan"))
-    let edge = combo(settings, "Letak iPad", "", "Di kanan laptop\nDi kiri laptop\nDi atas laptop\nDi bawah laptop", ch.edge)
-    let hold = combo(settings, "Posisi iPad", "", "Mendatar\nTegak", ch.hold)
+    Gtk.group_title(settings, c(l.t("Settings", "Pengaturan")))
+    let edge = combo(settings, l.t("iPad position", "Letak iPad"), "", l.t("Right of the laptop\nLeft of the laptop\nAbove the laptop\nBelow the laptop", "Di kanan laptop\nDi kiri laptop\nDi atas laptop\nDi bawah laptop"), ch.edge)
+    let hold = combo(settings, l.t("iPad orientation", "Posisi iPad"), "", l.t("Landscape\nPortrait", "Mendatar\nTegak"), ch.hold)
     let pace_row = Gtk.row()
-    Gtk.row_title(pace_row, c("Kecepatan kursor"))
-    let slow = Gtk.label(c("Pelan"))
-    let fast = Gtk.label(c("Cepat"))
-    let pace = Gui.slider(9, ch.pace, c("Kecepatan kursor"))
+    Gtk.row_title(pace_row, c(l.t("Pointer speed", "Kecepatan kursor")))
+    let slow = Gtk.label(c(l.t("Slow", "Pelan")))
+    let fast = Gtk.label(c(l.t("Fast", "Cepat")))
+    let pace = Gui.slider(9, ch.pace, c(l.t("Pointer speed", "Kecepatan kursor")))
     Gtk.request(pace, 130, -1)
     Gui.on(pace, c("value-changed"), ID_PACE)
     for w in [slow, pace, fast] {
@@ -138,8 +138,8 @@ pub fn build_control(parent: u64, ch: Choice) -> ControlUi needs { Gtk, Gui } {
     Gtk.group_add(settings, pace_row)
     let paired_row = Gtk.row()
     Gtk.row_markup(paired_row, 0)
-    Gtk.row_subtitle(paired_row, c("iPad yang dipasangkan"))
-    let forget = Gtk.button(c("Lupakan"))
+    Gtk.row_subtitle(paired_row, c(l.t("Paired iPad", "iPad yang dipasangkan")))
+    let forget = Gtk.button(c(l.t("Forget", "Lupakan")))
     Gtk.valign(forget, CENTER)
     Gui.on(forget, c("clicked"), ID_FORGET)
     Gtk.row_suffix(paired_row, forget)
@@ -156,27 +156,28 @@ pub fn App.load_paired(mut a: App) needs { std.sys.Fs } {
 
 /// Shows the page as it is in `state`.
 pub fn App.show_control(mut a: App, state: Stage) needs { Gtk } {
+    let l = a.lang
     let k = a.ui.control
     a.control.state = state
     let pad = if a.control.pad.is_empty() { "iPad" } else { a.control.pad.clone() }
     let busy = state == .Starting || state == .Pairing || state == .Waiting
     let title = match state {
-        .Off => "Kendali iPad",
-        .Starting => "Menyalakan…",
-        .Pairing => "Buka Bluetooth di iPad",
-        .Confirm => "Sama dengan kode di iPad?",
-        .Waiting => "Menunggu $pad…",
-        .Ready => "Siap menyeberang",
-        .There => "Kursor ada di iPad",
+        .Off => l.t("iPad control", "Kendali iPad"),
+        .Starting => l.t("Turning on…", "Menyalakan…"),
+        .Pairing => l.t("Open Bluetooth on the iPad", "Buka Bluetooth di iPad"),
+        .Confirm => l.t("Does the iPad show this code?", "Sama dengan kode di iPad?"),
+        .Waiting => l.t("Waiting for $pad…", "Menunggu $pad…"),
+        .Ready => l.t("Ready to cross", "Siap menyeberang"),
+        .There => l.t("The pointer is on the iPad", "Kursor ada di iPad"),
     }
     let text = match state {
-        .Off => if !a.control.failed.is_empty() { a.control.failed.clone() } else if a.control.pad.is_empty() { "Kursor dan keyboard laptop menyeberang ke iPad lewat Bluetooth, tanpa app di iPad." } else { "Dorong kursor ke tepi layar untuk memakai iPad." },
+        .Off => if !a.control.failed.is_empty() { a.control.failed.clone() } else if a.control.pad.is_empty() { l.t("This laptop's pointer and keyboard cross over to the iPad through Bluetooth, with no app on the iPad.", "Kursor dan keyboard laptop menyeberang ke iPad lewat Bluetooth, tanpa app di iPad.") } else { l.t("Push the pointer into the edge of the screen to use the iPad.", "Dorong kursor ke tepi layar untuk memakai iPad.") },
         .Starting => "",
-        .Pairing => "Di iPad, buka Settings > Bluetooth, lalu ketuk nama laptopmu.",
-        .Confirm => "Kalau sama, tekan Cocok di sini, lalu Pair di iPad.",
-        .Waiting => if !a.control.failed.is_empty() { a.control.failed.clone() } else { "Buka kunci iPad dan nyalakan Bluetooth-nya." },
-        .Ready => if !a.control.failed.is_empty() { a.control.failed.clone() } else { "Dorong kursor ke tepi ${edge_name(a.choice.edge)} layar untuk pindah ke $pad." },
-        .There => "Dorong balik ke ${way_back(a.choice.edge)} untuk kembali ke laptop.",
+        .Pairing => l.t("On the iPad, open Settings > Bluetooth, then tap your laptop's name.", "Di iPad, buka Settings > Bluetooth, lalu ketuk nama laptopmu."),
+        .Confirm => l.t("If so, press Match here, then Pair on the iPad.", "Kalau sama, tekan Cocok di sini, lalu Pair di iPad."),
+        .Waiting => if !a.control.failed.is_empty() { a.control.failed.clone() } else { l.t("Unlock the iPad and turn on its Bluetooth.", "Buka kunci iPad dan nyalakan Bluetooth-nya.") },
+        .Ready => if !a.control.failed.is_empty() { a.control.failed.clone() } else { l.t("Push the pointer into the ${edge_name(l, a.choice.edge)} edge of the screen to cross over to $pad.", "Dorong kursor ke tepi ${edge_name(l, a.choice.edge)} layar untuk pindah ke $pad.") },
+        .There => l.t("Push it back ${way_back(l, a.choice.edge)} to return to the laptop.", "Dorong balik ${way_back(l, a.choice.edge)} untuk kembali ke laptop."),
     }
     Gtk.set_label(k.title, c(title))
     Gtk.set_label(k.subtitle, c(text))
@@ -185,10 +186,10 @@ pub fn App.show_control(mut a: App, state: Stage) needs { Gtk } {
     Gtk.visible(k.spinner, if busy { 1 } else { 0 })
     Gtk.visible(k.no, if state == .Confirm { 1 } else { 0 })
     Gtk.set_button(k.main, c(match state {
-        .Off => if a.control.pad.is_empty() { "Pasangkan iPad" } else { "Nyalakan" },
-        .Confirm => "Cocok",
-        .Starting | .Pairing => "Batal",
-        _ => "Matikan",
+        .Off => if a.control.pad.is_empty() { l.t("Pair an iPad", "Pasangkan iPad") } else { l.t("Turn on", "Nyalakan") },
+        .Confirm => l.t("Match", "Cocok"),
+        .Starting | .Pairing => l.t("Cancel", "Batal"),
+        _ => l.t("Turn off", "Matikan"),
     }))
     if state == .Off || state == .Confirm { Gtk.css(k.main, c("suggested-action")) } else { Gtk.no_css(k.main, c("suggested-action")) }
     Gtk.visible(k.paired_row, if a.control.pad.is_empty() { 0 } else { 1 })
@@ -197,6 +198,7 @@ pub fn App.show_control(mut a: App, state: Stage) needs { Gtk } {
 }
 
 pub fn App.start_control(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     a.control.failed = ""
     a.control.stopping = false
     if a.run != 0 {
@@ -212,7 +214,7 @@ pub fn App.start_control(mut a: App) needs { Gtk, Gui } {
     a.control.pace = a.choice.pace
     a.control.run = Gui.spawn(CHILD_CONTROL, c(std.text.join(words, "\n")))
     if a.control.run == 0 {
-        a.control.failed = "Perintah ipad-control tidak ketemu. Pasang ulang paketnya."
+        a.control.failed = l.t("The ipad-control command is missing. Reinstall the package.", "Perintah ipad-control tidak ketemu. Pasang ulang paketnya.")
         a.show_control(.Off)
         return
     }
@@ -241,13 +243,14 @@ pub fn App.stop_control(mut a: App) needs { Gtk, Gui } {
 
 /// The big button: on, yes, or off.
 pub fn App.press_control(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     match a.control.state {
         .Off => a.start_control(),
         .Confirm => {
             Gui.answer(a.control.run, c("y\n"))
             Gtk.visible(a.ui.control.code, 0)
             a.show_control(.Starting)
-            Gtk.set_label(a.ui.control.title, c("Ketuk Pair di iPad"))
+            Gtk.set_label(a.ui.control.title, c(l.t("Tap Pair on the iPad", "Ketuk Pair di iPad")))
         }
         _ => a.stop_control(),
     }
@@ -261,6 +264,7 @@ pub fn App.refuse_control(mut a: App) needs { Gtk, Gui } {
 
 /// One line from `ipad-control`.
 pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
+    let l = a.lang
     if a.control.stopping { return }
     let j = std.json.Cursor.new(line)
     let detail = j.str_or("detail", "") ?? ""
@@ -268,7 +272,7 @@ pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
     match j.str_or("state", "") ?? "" {
         "pairing" => {
             a.show_control(.Pairing)
-            Gtk.set_label(a.ui.control.subtitle, c("Di iPad, buka Settings > Bluetooth, lalu ketuk “$detail”."))
+            Gtk.set_label(a.ui.control.subtitle, c(l.t("On the iPad, open Settings > Bluetooth, then tap “$detail”.", "Di iPad, buka Settings > Bluetooth, lalu ketuk “$detail”.")))
         }
         "confirm" => {
             let parts = detail.split("\n")
@@ -280,8 +284,8 @@ pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
             Gtk.set_label(a.ui.control.code, c(spaced(code)))
             if code.is_empty() {
                 Gtk.visible(a.ui.control.code, 0)
-                Gtk.set_label(a.ui.control.title, c("Izinkan $who?"))
-                Gtk.set_label(a.ui.control.subtitle, c("Tekan Cocok hanya kalau ini iPad-mu."))
+                Gtk.set_label(a.ui.control.title, c(l.t("Allow $who?", "Izinkan $who?")))
+                Gtk.set_label(a.ui.control.subtitle, c(l.t("Press Match only if this is your iPad.", "Tekan Cocok hanya kalau ini iPad-mu.")))
             }
         }
         "paired" => {
@@ -290,18 +294,18 @@ pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
         }
         "waiting" => {
             // The detail is the iPad's name, or why Bluetooth is away.
-            let why = control_reason(detail)
+            let why = control_reason(l, detail)
             if detail != a.control.pad && why != detail { a.control.failed = why }
             a.show_control(.Waiting)
         }
         "ready" => a.show_control(.Ready),
         "ipad" => a.show_control(.There),
         "blocked" => {
-            a.control.failed = control_reason(detail)
+            a.control.failed = control_reason(l, detail)
             a.show_control(.Ready)
-            Gtk.set_label(a.ui.control.title, c("Belum bisa menyeberang"))
+            Gtk.set_label(a.ui.control.title, c(l.t("Can't cross yet", "Belum bisa menyeberang")))
         }
-        "failed" => a.control.failed = control_reason(detail),
+        "failed" => a.control.failed = control_reason(l, detail),
         _ => {}
     }
     // The slider may have moved while the command was still starting.
@@ -310,14 +314,15 @@ pub fn App.hear_control(mut a: App, line: str) needs { Gtk, Gui } {
 
 /// `ipad-control` has ended; by then GNOME has given pointer and keyboard back.
 pub fn App.control_ended(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     a.control.run = 0
     if a.control.again {
         a.control.again = false
         a.start_control()
         return
     }
-    if !a.control.stopping && a.control.failed.is_empty() { a.control.failed = "Kendali berhenti sendiri. Kursor sudah kembali ke laptop." }
-    a.tell_away("Kendali iPad berhenti", a.control.failed)
+    if !a.control.stopping && a.control.failed.is_empty() { a.control.failed = l.t("iPad control stopped by itself. The pointer is back on the laptop.", "Kendali berhenti sendiri. Kursor sudah kembali ke laptop.") }
+    a.tell_away(l.t("iPad control stopped", "Kendali iPad berhenti"), a.control.failed)
     a.show_control(.Off)
     if a.next is .Some(p) { a.connect(p.clone()) }
 }

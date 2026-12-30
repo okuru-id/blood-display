@@ -70,12 +70,12 @@ final class CableTransport: Transport {
                 let n = recv(descriptor, base + got, count - got, 0)
                 if n < 0 && errno == EINTR { continue }
                 if n == 0 {
-                    ending = "laptop menutup sambungan, atau kabelnya terlepas"
+                    ending = String(localized: "the laptop closed the connection, or the cable came off")
                     return false
                 }
                 if n < 0 {
                     let code = errno
-                    ending = code == EAGAIN ? "laptop diam selama \(patience) detik" : "sambungan rusak: \(String(cString: strerror(code)))"
+                    ending = code == EAGAIN ? String(localized: "the laptop was silent for \(String(patience)) seconds") : String(localized: "the connection broke: \(String(cString: strerror(code)))")
                     return false
                 }
                 got += n
@@ -138,7 +138,7 @@ final class WifiTransport: Transport {
                 arrived.signal()
             }
             guard arrived.wait(timeout: .now() + .seconds(patience)) == .success else {
-                ending = "laptop diam selama \(patience) detik"
+                ending = String(localized: "the laptop was silent for \(String(patience)) seconds")
                 return nil
             }
             if let part = box.part { data.append(part) }
@@ -148,7 +148,7 @@ final class WifiTransport: Transport {
                 return nil
             }
             if box.finished || box.part == nil {
-                ending = "laptop menutup sambungan"
+                ending = String(localized: "the laptop closed the connection")
                 return nil
             }
         }

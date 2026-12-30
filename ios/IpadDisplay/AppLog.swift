@@ -27,9 +27,10 @@ final class AppLog: ObservableObject {
             try? (text + "\n").write(to: file, atomically: true, encoding: .utf8)
         }
         let info = Bundle.main.infoDictionary
-        add("app dibuka, versi \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))")
+        let version = "\(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))"
+        add(String(localized: "app opened, version \(version)"))
         if UserDefaults.standard.bool(forKey: Self.runningKey) {
-            add("sebelumnya app berhenti tanpa pamit: crash, dipasang ulang, atau dihentikan iPadOS")
+            add(String(localized: "last time the app stopped without notice: it crashed, was reinstalled, or was stopped by iPadOS"))
         }
     }
 

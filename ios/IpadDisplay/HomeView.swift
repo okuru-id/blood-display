@@ -15,45 +15,51 @@ struct HomeView: View {
         return "\(short) (\(build))"
     }
 
+    private var size: String {
+        // Sebagai teks, supaya angkanya tidak diberi pemisah ribuan.
+        let numbers = "\(Int(panel.pixels.width)) x \(Int(panel.pixels.height))"
+        return String(localized: "\(numbers) pixels")
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     connection
-                    Toggle("Tampilkan angka saat tersambung", isOn: $showsNumbers)
+                    Toggle("Show numbers while connected", isOn: $showsNumbers)
                 } header: {
                     Text("Laptop")
                 } footer: {
-                    Text("Untuk berhenti, tekan Putuskan di laptop.")
+                    Text("To stop, press Disconnect on the laptop.")
                 }
                 WifiSection()
                 Section("Panel") {
-                    LabeledContent("Ukuran jendela", value: "\(Int(panel.pixels.width)) x \(Int(panel.pixels.height)) piksel")
-                    LabeledContent("Skala", value: String(format: "%.1f", panel.scale))
-                    LabeledContent("Refresh maksimum", value: "\(panel.maximumRate) Hz")
-                    LabeledContent("Refresh terukur", value: String(format: "%.1f Hz", panel.measuredRate))
+                    LabeledContent("Window size", value: size)
+                    LabeledContent("Scale", value: String(format: "%.1f", panel.scale))
+                    LabeledContent("Maximum refresh rate", value: "\(panel.maximumRate) Hz")
+                    LabeledContent("Measured refresh rate", value: String(format: "%.1f Hz", panel.measuredRate))
                 }
                 Section("App") {
-                    LabeledContent("Versi", value: version)
+                    LabeledContent("Version", value: version)
                     LabeledContent("iPadOS", value: UIDevice.current.systemVersion)
                 }
                 Section {
                     if log.lines.isEmpty {
-                        Text("Belum ada catatan").foregroundStyle(.secondary)
+                        Text("No entries yet").foregroundStyle(.secondary)
                     } else {
                         Text(log.text)
                             .font(.system(.footnote, design: .monospaced))
                             .textSelection(.enabled)
                     }
-                    ShareLink("Bagikan catatan", item: log.text)
+                    ShareLink("Share log", item: log.text)
                         .disabled(log.lines.isEmpty)
                 } header: {
-                    Text("Catatan")
+                    Text("Log")
                 }
                 Section {
-                    Button("Buat crash uji", role: .destructive) { askingToCrash = true }
+                    Button("Make a test crash", role: .destructive) { askingToCrash = true }
                 } footer: {
-                    Text("App akan tertutup sendiri. Laporannya diambil dari Ubuntu untuk memastikan crash bisa dibaca tanpa Mac.")
+                    Text("The app will close by itself. Its report is then fetched from Ubuntu, to make sure that crashes can be read without a Mac.")
                 }
             }
             .navigationTitle("Blood Display")
@@ -61,18 +67,18 @@ struct HomeView: View {
         .sheet(isPresented: Binding { stream.pairingCode != nil } set: { if !$0 { stream.closePairing() } }) {
             PairingView().environmentObject(stream)
         }
-        .confirmationDialog("Tutup app dengan crash uji?", isPresented: $askingToCrash, titleVisibility: .visible) {
-            Button("Buat crash", role: .destructive) { fatalError("Crash uji dari tombol") }
-            Button("Batal", role: .cancel) {}
+        .confirmationDialog("Close the app with a test crash?", isPresented: $askingToCrash, titleVisibility: .visible) {
+            Button("Crash", role: .destructive) { fatalError("Crash uji dari tombol") }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
     @ViewBuilder private var connection: some View {
         switch stream.state {
         case .starting, .playing:
-            Label("Menyiapkan sambungan", systemImage: "hourglass")
+            Label("Setting up the connection", systemImage: "hourglass")
         case .waiting:
-            Label(stream.wifiOn ? "Siap. Tekan Sambungkan di Blood Display pada laptop." : "Siap. Colok kabel, lalu tekan Sambungkan di Blood Display pada laptop.", systemImage: "cable.connector")
+            Label(stream.wifiOn ? "Ready. Press Connect in Blood Display on the laptop." : "Ready. Plug in the cable, then press Connect in Blood Display on the laptop.", systemImage: "cable.connector")
         case let .blocked(why):
             Label(why, systemImage: "exclamationmark.triangle")
         }

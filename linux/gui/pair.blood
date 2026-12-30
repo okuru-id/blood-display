@@ -56,14 +56,15 @@ pub fn App.send_code(mut a: App) needs { Gtk, Gui } {
 
 /// Shows how far the pairing is, over whatever else the page tells.
 pub fn App.show_pairing(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     let step = a.pair.step.clone()
     let name = if a.pair.pad.name.is_empty() { "iPad" } else { a.pair.pad.name.clone() }
     let code = step == "code"
     let (title, text) = match step {
-        "page" => ("Buka halaman kode di iPad", "Di app Blood Display pada $name, ketuk Pasangkan laptop."),
-        "code" => ("Ketik kode dari iPad", if a.pair.wrong.is_empty() { "Kode 6 angka tampil di $name." } else { a.pair.wrong.clone() }),
-        "checking" => ("Memeriksa kode…", ""),
-        _ => ("Mencari iPad…", "Buka Blood Display di iPad dan nyalakan Wi-Fi di app-nya, di jaringan yang sama."),
+        "page" => (l.t("Open the code page on the iPad", "Buka halaman kode di iPad"), l.t("In Blood Display on $name, tap “Pair a laptop”.", "Di app Blood Display pada $name, ketuk Pasangkan laptop.")),
+        "code" => (l.t("Type the code from the iPad", "Ketik kode dari iPad"), if a.pair.wrong.is_empty() { l.t("The 6-digit code is on $name.", "Kode 6 angka tampil di $name.") } else { a.pair.wrong.clone() }),
+        "checking" => (l.t("Checking the code…", "Memeriksa kode…"), ""),
+        _ => (l.t("Looking for the iPad…", "Mencari iPad…"), l.t("Open Blood Display on the iPad and turn on Wi-Fi in the app, on the same network.", "Buka Blood Display di iPad dan nyalakan Wi-Fi di app-nya, di jaringan yang sama.")),
     }
     a.write_head(title, text)
     Gtk.visible(a.ui.code, if code { 1 } else { 0 })
@@ -73,24 +74,25 @@ pub fn App.show_pairing(mut a: App) needs { Gtk, Gui } {
     Gtk.visible(a.ui.offer, 0)
     Gtk.visible(a.ui.stats, 0)
     Gtk.visible(a.ui.main, 1)
-    Gtk.set_button(a.ui.main, c("Batal"))
+    Gtk.set_button(a.ui.main, c(l.t("Cancel", "Batal")))
     a.show_known()
 }
 
 /// One line from `blood-display pair`.
 pub fn App.hear_pairing(mut a: App, line: str) needs { Gtk, Gui } {
+    let l = a.lang
     if a.pair.run == 0 { return }
     let j = std.json.Cursor.new(line)
     if (j.str_or("ev", "") ?? "") == "failed" {
-        a.failed = reason(j.str_or("why", "") ?? "")
+        a.failed = reason(l, j.str_or("why", "") ?? "")
         return
     }
     let step = j.str_or("step", "") ?? ""
     let name = j.str_or("name", "") ?? ""
     if !name.is_empty() { a.pair.pad.name = name }
     match step {
-        "wrong" => a.pair.wrong = "Kode tidak cocok. Ketik kode baru yang tampil di iPad.",
-        "used" => a.pair.wrong = "Kode itu sudah dipakai. Ketik kode baru yang tampil di iPad.",
+        "wrong" => a.pair.wrong = l.t("The code doesn't match. Type the new code shown on the iPad.", "Kode tidak cocok. Ketik kode baru yang tampil di iPad."),
+        "used" => a.pair.wrong = l.t("That code was already used. Type the new code shown on the iPad.", "Kode itu sudah dipakai. Ketik kode baru yang tampil di iPad."),
         "paired" => {
             a.pair.done = true
             a.pair.pad.way = "wifi"
@@ -128,6 +130,7 @@ priv fn App.back_to_work(mut a: App) needs { Gtk, Gui } {
 
 /// The command has ended: paired, given up, or stopped here.
 pub fn App.pairing_ended(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     if a.pair.run == 0 { return }
     a.pair.run = 0
     if a.pair.done { a.pair.offered = "" }
@@ -137,20 +140,21 @@ pub fn App.pairing_ended(mut a: App) needs { Gtk, Gui } {
         if a.pair.done { a.connect(a.pair.pad.clone()) }
     } else {
         Gtk.hide_toasts(a.ui.overlay)
-        Gtk.show_toast(a.ui.overlay, Gtk.toast(c(if a.pair.done { "Sudah dipasangkan. Kabel boleh dicabut." } else if a.failed.is_empty() { "Belum dipasangkan." } else { a.failed })))
+        Gtk.show_toast(a.ui.overlay, Gtk.toast(c(if a.pair.done { l.t("Paired. You can unplug the cable.", "Sudah dipasangkan. Kabel boleh dicabut.") } else if a.failed.is_empty() { l.t("Not paired yet.", "Belum dipasangkan.") } else { a.failed })))
         a.failed = ""
     }
 }
 
 /// The iPads paired for Wi-Fi, each with a way to forget it.
 pub fn App.show_known(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     for r in a.ui.known_rows { Gtk.group_remove(a.ui.known, r) }
     a.ui.known_rows = []
     for i in 0..std.num.min(a.known.len(), 50) {
         let r = Gtk.row()
         Gtk.row_markup(r, 0)
         Gtk.row_title(r, c(if a.known[i].name.is_empty() { "iPad" } else { a.known[i].name }))
-        let b = Gtk.button(c("Lupakan"))
+        let b = Gtk.button(c(l.t("Forget", "Lupakan")))
         Gtk.valign(b, CENTER)
         Gtk.sensitive(b, if a.run == 0 && a.pair.run == 0 { 1 } else { 0 })
         Gui.on(b, c("clicked"), ID_UNPAIR + i.to_u32())

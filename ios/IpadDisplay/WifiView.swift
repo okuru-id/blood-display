@@ -6,20 +6,20 @@ struct WifiSection: View {
 
     var body: some View {
         Section {
-            Toggle("Sambungan Wi-Fi", isOn: $stream.wifiOn)
+            Toggle("Wi-Fi connection", isOn: $stream.wifiOn)
             if stream.wifiOn {
                 if let trouble = stream.wifiTrouble {
                     Label(trouble, systemImage: "exclamationmark.triangle")
                 }
                 ForEach(stream.laptops) { LaptopRow(laptop: $0) }
-                Button("Pasangkan laptop") { stream.openPairing() }
+                Button("Pair a laptop") { stream.openPairing() }
             }
         } header: {
             Text("Wi-Fi")
         } footer: {
             Text(stream.wifiOn
-                ? "Hanya laptop di daftar ini yang bisa menyambung, dan semua datanya bersandi."
-                : "Saat mati, iPad hanya bisa disambungkan lewat kabel.")
+                ? "Only laptops in this list can connect, and everything they send is encrypted."
+                : "While this is off, the iPad can only be connected over the cable.")
         }
     }
 }
@@ -33,13 +33,13 @@ struct LaptopRow: View {
         HStack {
             Label(laptop.name, systemImage: "laptopcomputer")
             Spacer()
-            Button("Hapus", role: .destructive) { asking = true }
+            Button("Remove", role: .destructive) { asking = true }
                 .buttonStyle(.borderless)
-                .confirmationDialog("Hapus \(laptop.name)?", isPresented: $asking, titleVisibility: .visible) {
-                    Button("Hapus", role: .destructive) { stream.forget(laptop) }
-                    Button("Batal", role: .cancel) {}
+                .confirmationDialog("Remove \(laptop.name)?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Remove", role: .destructive) { stream.forget(laptop) }
+                    Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Sambungan Wi-Fi-nya diputus. Untuk memakainya lagi, pasangkan ulang dengan kode baru.")
+                    Text("Its Wi-Fi connection will end. To use it again, pair it with a new code.")
                 }
         }
     }
@@ -56,24 +56,24 @@ struct PairingView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                Text("Pilih iPad ini di Blood Display pada laptop, lalu ketik kode ini di sana.")
+                Text("Choose this iPad in Blood Display on the laptop, then type this code there.")
                     .multilineTextAlignment(.center)
                 Text(digits)
                     .font(.system(size: 72, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .textSelection(.disabled)
                     .accessibilityLabel(stream.pairingCode.map { $0.map(String.init).joined(separator: " ") } ?? "")
-                Text("Kode berganti setiap kali dicoba. Halaman ini tertutup sendiri sesudah 3 menit.")
+                Text("The code changes after every try. This page closes by itself after 3 minutes.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
             .padding(32)
-            .navigationTitle("Pasangkan laptop")
+            .navigationTitle("Pair a laptop")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Tutup") { stream.closePairing() }
+                    Button("Close") { stream.closePairing() }
                 }
             }
         }

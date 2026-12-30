@@ -187,7 +187,7 @@ final class LaptopServer {
         guard !known, !open else { return }
         // Laptop yang menunggu halamannya terbuka bertanya tiap 2 detik; satu catatan cukup.
         if strangers.insert(print).inserted, strangers.count <= 20 {
-            tell(.note("laptop yang belum dipasangkan mencoba lewat Wi-Fi dan ditolak"))
+            tell(.note(String(localized: "a laptop that is not paired tried to connect over Wi-Fi and was refused")))
         }
         connection.close()
     }
@@ -224,7 +224,7 @@ final class LaptopServer {
             }
         }
         guard bound == 0, Darwin.listen(descriptor, 8) == 0 else {
-            let why = errno == EADDRINUSE ? "Port \(Wire.port) sedang dipakai app lain. Tutup OpenDisplay di iPad." : Self.lastError()
+            let why = errno == EADDRINUSE ? String(localized: "Another app is using port \(String(Wire.port)). Close OpenDisplay on the iPad.") : Self.lastError()
             Darwin.close(descriptor)
             return listenLater(why)
         }
@@ -337,7 +337,7 @@ final class LaptopServer {
         queue.async {
             self.startReporting(connection)
             self.tell(.playing(width: width, height: height, features: features))
-            if codec != "h264" { self.tell(.note("laptop mengirim \(codec), yang belum didukung")) }
+            if codec != "h264" { self.tell(.note(String(localized: "the laptop sends \(codec), which is not supported yet"))) }
         }
     }
 
@@ -353,7 +353,7 @@ final class LaptopServer {
             guard began - askedForKeyAt > 500 else { return }
             askedForKeyAt = began
             connection.send(["type": "kf"])
-            tell(.note("minta gambar kunci: \(why)"))
+            tell(.note(String(localized: "asking for a key frame: \(why)")))
         case .nothing:
             break
         }

@@ -12,7 +12,7 @@ struct PadIdentity {
     struct Failure: Error {
         let step: String
         let code: Int
-        var text: String { "Wi-Fi tidak bisa disiapkan (\(step), kode \(code))." }
+        var text: String { String(localized: "Wi-Fi could not be set up (\(step), code \(String(code))).") }
     }
 
     // load() mencari sertifikat dengan nama ini: mengubahnya membuat semua laptop harus dipasangkan ulang.
@@ -27,7 +27,7 @@ struct PadIdentity {
         SecItemDelete([kSecClass: kSecClassKey, kSecAttrApplicationTag: tag] as [CFString: Any] as CFDictionary)
         SecItemDelete([kSecClass: kSecClassCertificate, kSecAttrLabel: name] as [CFString: Any] as CFDictionary)
         try create()
-        guard let made = try load() else { throw Failure(step: "identitas", code: Int(errSecItemNotFound)) }
+        guard let made = try load() else { throw Failure(step: String(localized: "identity"), code: Int(errSecItemNotFound)) }
         return made
     }
 
@@ -37,7 +37,7 @@ struct PadIdentity {
             kSecClass: kSecClassIdentity, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll,
         ] as [CFString: Any] as CFDictionary, &found)
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let list = found as? NSArray else { throw Failure(step: "baca", code: Int(status)) }
+        guard status == errSecSuccess, let list = found as? NSArray else { throw Failure(step: String(localized: "reading"), code: Int(status)) }
         for item in list {
             let identity = item as! SecIdentity
             var certificate: SecCertificate?
@@ -63,22 +63,22 @@ struct PadIdentity {
                 kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             ] as [CFString: Any],
         ]
-        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &problem) else { throw failure("kunci") }
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &problem) else { throw failure(String(localized: "key")) }
         guard let open = SecKeyCopyPublicKey(key), let point = SecKeyCopyExternalRepresentation(open, &problem) as Data? else {
-            throw failure("kunci publik")
+            throw failure(String(localized: "public key"))
         }
         let body = Certificate.body(name: name, serial: Data((0..<16).map { _ in UInt8.random(in: 0...255) }), point: point)
         guard let signature = SecKeyCreateSignature(key, .ecdsaSignatureMessageX962SHA256, body as CFData, &problem) as Data? else {
-            throw failure("tanda tangan")
+            throw failure(String(localized: "signature"))
         }
         guard let certificate = SecCertificateCreateWithData(nil, Certificate.signed(body, signature) as CFData) else {
-            throw Failure(step: "sertifikat", code: -1)
+            throw Failure(step: String(localized: "certificate"), code: -1)
         }
         let status = SecItemAdd([
             kSecClass: kSecClassCertificate, kSecValueRef: certificate, kSecAttrLabel: name,
             kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ] as [CFString: Any] as CFDictionary, nil)
-        guard status == errSecSuccess else { throw Failure(step: "simpan", code: Int(status)) }
+        guard status == errSecSuccess else { throw Failure(step: String(localized: "saving"), code: Int(status)) }
     }
 }
 

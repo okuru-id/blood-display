@@ -18,7 +18,7 @@ struct RootView: View {
                 NumbersView(report: stream.report)
             }
             if stream.isInterrupted {
-                Label("Menyambung lagi", systemImage: "cable.connector")
+                Label("Reconnecting", systemImage: "cable.connector")
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
                     .background(.regularMaterial, in: Capsule())
@@ -43,11 +43,11 @@ struct RootView: View {
                 if !stream.isPlaying { panel.startMeasuring() }
             case .background:
                 log.setRunning(false)
-                log.add("app ke belakang layar")
+                log.add(String(localized: "the app went to the background"))
                 stream.appWentToBackground()
                 panel.stopMeasuring()
             default:
-                log.add("app sebentar tidak aktif")
+                log.add(String(localized: "the app is inactive for a moment"))
             }
         }
         .onChange(of: stream.isPlaying) { _, playing in
@@ -72,9 +72,11 @@ struct NumbersView: View {
     }
 
     private var text: String {
-        guard let report else { return "menghitung" }
+        guard let report else { return String(localized: "measuring") }
         func ms(_ value: Double?) -> String { value.map { String(format: "%.0f ms", $0) } ?? "?" }
-        return String(format: "%.0f fps  %.1f Mbps", report.fps, report.mbps)
-            + "\njeda \(ms(report.delay50)), terburuk \(ms(report.delay95))\ndekode \(ms(report.decode50))"
+        let speed = String(format: "%.0f fps  %.1f Mbps", report.fps, report.mbps)
+        let delay = String(localized: "delay \(ms(report.delay50)), worst \(ms(report.delay95))")
+        let decoding = String(localized: "decoding \(ms(report.decode50))")
+        return [speed, delay, decoding].joined(separator: "\n")
     }
 }

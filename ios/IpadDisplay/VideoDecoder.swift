@@ -61,11 +61,11 @@ final class VideoDecoder {
         }
         guard !slices.isEmpty else { return .nothing }
         if hasKey { waitingForKey = false }
-        if waitingForKey { return .needsKeyFrame("gambar biasa sebelum gambar kunci") }
-        guard let format else { return fail("keterangan video tidak terbaca") }
+        if waitingForKey { return .needsKeyFrame(String(localized: "an ordinary frame came before the key frame")) }
+        guard let format else { return fail(String(localized: "the video description cannot be read")) }
         if session == nil { session = Self.makeSession(format) }
-        guard let session else { return fail("dekoder tidak bisa dibuat") }
-        guard let sample = Self.makeSample(slices, format) else { return fail("data gambar tidak bisa disiapkan") }
+        guard let session else { return fail(String(localized: "the decoder could not be made")) }
+        guard let sample = Self.makeSample(slices, format) else { return fail(String(localized: "the frame could not be prepared")) }
 
         // Tanpa bendera asinkron, penangannya selesai sebelum panggilan ini kembali.
         let output = Output()
@@ -75,7 +75,7 @@ final class VideoDecoder {
         }
         if sent != noErr || output.status != noErr {
             closeSession()
-            return fail("dekode gagal (\(sent != noErr ? sent : output.status))")
+            return fail(String(localized: "decoding failed (\(String(sent != noErr ? sent : output.status)))"))
         }
         guard let picture = output.picture else { return .nothing }
         return .picture(picture)

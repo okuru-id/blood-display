@@ -7,7 +7,7 @@
 		<string>_ipaddisplay._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Supaya laptopmu bisa menemukan iPad ini dan menampilkan layarnya lewat Wi-Fi.</string>
+	<string>Lets your laptop find this iPad and show its screen on it over Wi-Fi.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

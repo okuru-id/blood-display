@@ -232,26 +232,26 @@ pub fn read_pads(line: str, which: str = "list") -> Option<Vec<Pad>> {
     .Some(move out)
 }
 
-/// The command's English reasons in words for the window.
-pub fn reason(why: str) -> str {
-    if why.contains("is not open on it") || why.contains("on it and keep it on screen") { return "Buka app Blood Display di iPad." }
-    if why.contains("tap Trust") { return "Buka kunci iPad, lalu ketuk Percayai." }
-    if why.contains("usbmuxd is running but does not answer") { return "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi." }
-    if why.contains("sleeping") { return "iPad terkunci. Buka kuncinya untuk melanjutkan." }
-    if why.contains("closing") || why.contains("closed the connection") { return "App di iPad ditutup." }
-    if why.contains("not paired with this laptop") { return "iPad ini belum dipasangkan. Tekan Pasangkan." }
-    if why.contains("no longer knows this laptop") { return "iPad sudah melupakan laptop ini. Pasangkan lagi." }
-    if why.contains("identity has changed") { return "Identitas iPad ini berubah. Kalau app-nya baru dipasang ulang, tekan Lupakan lalu pasangkan lagi. Kalau tidak, jangan disambungkan." }
-    if why.contains("another laptop took over") { return "Laptop lain mengambil alih layar iPad." }
-    if why.contains("encrypted connection") { return "Sambungan aman ke iPad gagal. Coba lagi." }
-    if why.contains("cannot use the key") || why.contains("cannot write") { return "Kunci Wi-Fi laptop tidak bisa disimpan atau dibaca: ${brief(why)}" }
-    if why.contains("was paired within") { return "Belum ada iPad yang dipasangkan dalam 3 menit. Coba lagi." }
-    if why.contains("no code was typed") { return "Kodenya belum diketik. Coba lagi." }
-    if why.contains("moving to it") { return "Pindah ke kabel." }
-    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return "iPad tidak ketemu. Buka Blood Display, lalu colok kabel atau nyalakan Wi-Fi di app-nya, di jaringan yang sama." }
-    if why.contains("not on a network") { return "Laptop tidak tersambung ke jaringan." }
-    if why.contains("silent for") { return "iPad berhenti menjawab." }
-    if why.contains("no encoder works") { return "Encoder video tidak bisa dipakai. Jalankan blood-display doctor di terminal." }
+/// The command's reasons, which are always English, in words for the window.
+pub fn reason(l: Lang, why: str) -> str {
+    if why.contains("is not open on it") || why.contains("on it and keep it on screen") { return l.t("Open Blood Display on the iPad.", "Buka app Blood Display di iPad.") }
+    if why.contains("tap Trust") { return l.t("Unlock the iPad, then tap Trust.", "Buka kunci iPad, lalu ketuk Percayai.") }
+    if why.contains("usbmuxd is running but does not answer") { return l.t("The USB service is stuck. Unplug the iPad, wait a moment, then plug it back in.", "Layanan USB macet. Cabut iPad, tunggu sebentar, lalu colok lagi.") }
+    if why.contains("sleeping") { return l.t("The iPad is locked. Unlock it to continue.", "iPad terkunci. Buka kuncinya untuk melanjutkan.") }
+    if why.contains("closing") || why.contains("closed the connection") { return l.t("The app on the iPad was closed.", "App di iPad ditutup.") }
+    if why.contains("not paired with this laptop") { return l.t("This iPad isn't paired yet. Press Pair.", "iPad ini belum dipasangkan. Tekan Pasangkan.") }
+    if why.contains("no longer knows this laptop") { return l.t("The iPad has forgotten this laptop. Pair it again.", "iPad sudah melupakan laptop ini. Pasangkan lagi.") }
+    if why.contains("identity has changed") { return l.t("This iPad's identity has changed. If its app was just reinstalled, press Forget, then pair it again. If not, don't connect to it.", "Identitas iPad ini berubah. Kalau app-nya baru dipasang ulang, tekan Lupakan lalu pasangkan lagi. Kalau tidak, jangan disambungkan.") }
+    if why.contains("another laptop took over") { return l.t("Another laptop took over the iPad's screen.", "Laptop lain mengambil alih layar iPad.") }
+    if why.contains("encrypted connection") { return l.t("The secure connection to the iPad failed. Try again.", "Sambungan aman ke iPad gagal. Coba lagi.") }
+    if why.contains("cannot use the key") || why.contains("cannot write") { return l.t("This laptop's Wi-Fi key can't be saved or read: ${brief(why)}", "Kunci Wi-Fi laptop tidak bisa disimpan atau dibaca: ${brief(why)}") }
+    if why.contains("was paired within") { return l.t("No iPad was paired within 3 minutes. Try again.", "Belum ada iPad yang dipasangkan dalam 3 menit. Coba lagi.") }
+    if why.contains("no code was typed") { return l.t("No code was typed. Try again.", "Kodenya belum diketik. Coba lagi.") }
+    if why.contains("moving to it") { return l.t("Moving to the cable.", "Pindah ke kabel.") }
+    if why.contains("found on the network") || why.contains("cannot reach the iPad") { return l.t("No iPad found. Open Blood Display on it, then plug in the cable or turn on Wi-Fi in the app, on the same network.", "iPad tidak ketemu. Buka Blood Display, lalu colok kabel atau nyalakan Wi-Fi di app-nya, di jaringan yang sama.") }
+    if why.contains("not on a network") { return l.t("This laptop isn't connected to a network.", "Laptop tidak tersambung ke jaringan.") }
+    if why.contains("silent for") { return l.t("The iPad stopped answering.", "iPad berhenti menjawab.") }
+    if why.contains("no encoder works") { return l.t("The video encoder can't be used. Run blood-display doctor in a terminal.", "Encoder video tidak bisa dipakai. Jalankan blood-display doctor di terminal.") }
     brief(why)
 }
 
@@ -287,6 +287,7 @@ pub struct Ui {
 
 pub struct App {
     ui: Ui
+    lang: Lang
     phase: Phase
     list: Vec<Pad>
     listed: bool
@@ -360,7 +361,7 @@ pub fn combo(group: u64, title: str, subtitle: str, texts: str, chosen: u32) -> 
     r
 }
 
-priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
+priv fn build(l: Lang, ch: Choice) -> Ui needs { Gtk, Gui } {
     Gui.css(c(CSS))
     let window = Gtk.window(Gui.app())
     Gtk.title(window, c("Blood Display"))
@@ -370,12 +371,12 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
 
     let both = Gtk.box(1, 0)
     margins(both, 18, 6, 24)
-    let switch = Gui.pages(c("Layar tambahan"), c("Kendali iPad"))
+    let switch = Gui.pages(c(l.t("Extra screen", "Layar tambahan")), c(l.t("iPad control", "Kendali iPad")))
     Gui.on(switch, c("notify::active"), ID_PAGE)
     Gtk.append(both, switch)
     let page = Gtk.box(1, 20)
     Gtk.append(both, page)
-    let control = build_control(both, ch)
+    let control = build_control(l, both, ch)
 
     let hero = Gtk.box(1, 8)
     Gtk.css(hero, c("hero"))
@@ -390,7 +391,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     let spinner = Gtk.spinner()
     Gtk.request(spinner, 24, 24)
     Gtk.halign(spinner, CENTER)
-    let code = Gui.code(6, c("Kode 6 angka dari iPad"))
+    let code = Gui.code(6, c(l.t("6-digit code from the iPad", "Kode 6 angka dari iPad")))
     Gtk.css(code, c("digits"))
     Gtk.halign(code, CENTER)
     Gui.on(code, c("changed"), ID_TYPED)
@@ -398,10 +399,10 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     let buttons = Gtk.box(0, 10)
     Gtk.halign(buttons, CENTER)
     Gtk.margin_top(buttons, 8)
-    let main = Gtk.button(c("Putuskan"))
+    let main = Gtk.button(c(l.t("Disconnect", "Putuskan")))
     Gtk.css(main, c("pill"))
     Gui.on(main, c("clicked"), ID_MAIN)
-    let send = Gtk.button(c("Pasangkan"))
+    let send = Gtk.button(c(l.t("Pair", "Pasangkan")))
     Gtk.css(send, c("pill"))
     Gtk.css(send, c("suggested-action"))
     Gui.on(send, c("clicked"), ID_CODE)
@@ -412,18 +413,18 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
 
     let stats = Gtk.box(0, 10)
     Gtk.homogeneous(stats, 1)
-    let fps = tile("gambar per detik")
-    let delay = tile("jeda ke iPad")
+    let fps = tile(l.t("frames per second", "gambar per detik"))
+    let delay = tile(l.t("delay to iPad", "jeda ke iPad"))
     let mbps = tile("Mbps")
     for w in [fps.0, delay.0, mbps.0] { Gtk.append(stats, w) }
     Gtk.append(page, stats)
 
     let offer = Gtk.group()
     let offer_row = Gtk.row()
-    Gtk.row_title(offer_row, c("Bisa tetap jalan tanpa kabel"))
-    Gtk.row_subtitle(offer_row, c("Pasangkan sekali, lalu Wi‑Fi menggantikan saat kabel dicabut."))
+    Gtk.row_title(offer_row, c(l.t("Works without the cable too", "Bisa tetap jalan tanpa kabel")))
+    Gtk.row_subtitle(offer_row, c(l.t("Pair once, and Wi‑Fi takes over when the cable is unplugged.", "Pasangkan sekali, lalu Wi‑Fi menggantikan saat kabel dicabut.")))
     Gtk.row_prefix(offer_row, Gtk.image(c("network-wireless-symbolic")))
-    let offer_button = Gtk.button(c("Pasangkan"))
+    let offer_button = Gtk.button(c(l.t("Pair", "Pasangkan")))
     Gtk.valign(offer_button, CENTER)
     Gui.on(offer_button, c("clicked"), ID_OFFER)
     Gtk.row_suffix(offer_row, offer_button)
@@ -436,14 +437,14 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
     Gtk.append(page, pads)
 
     let settings = Gtk.group()
-    Gtk.group_title(settings, c("Pengaturan"))
-    let side = combo(settings, "Posisi layar", "", "Di kanan laptop\nDi kiri laptop\nAtur sendiri", ch.side)
-    let quality = combo(settings, "Kualitas", "", "Tajam\nSeimbang\nHemat", ch.quality)
-    let room = combo(settings, "Ukuran tampilan", "", "Lebih luas\nNormal\nLebih besar", ch.room)
-    let fingers = combo(settings, "Jari di iPad", "", "Layar sentuh\nSeperti mouse", ch.fingers)
+    Gtk.group_title(settings, c(l.t("Settings", "Pengaturan")))
+    let side = combo(settings, l.t("Screen position", "Posisi layar"), "", l.t("Right of the laptop\nLeft of the laptop\nArrange it myself", "Di kanan laptop\nDi kiri laptop\nAtur sendiri"), ch.side)
+    let quality = combo(settings, l.t("Quality", "Kualitas"), "", l.t("Sharp\nBalanced\nData saver", "Tajam\nSeimbang\nHemat"), ch.quality)
+    let room = combo(settings, l.t("Display size", "Ukuran tampilan"), "", l.t("More space\nNormal\nLarger", "Lebih luas\nNormal\nLebih besar"), ch.room)
+    let fingers = combo(settings, l.t("Fingers on the iPad", "Jari di iPad"), "", l.t("Touchscreen\nLike a mouse", "Layar sentuh\nSeperti mouse"), ch.fingers)
     Gtk.append(page, settings)
     let known = Gtk.group()
-    Gtk.group_title(known, c("Dipasangkan untuk Wi‑Fi"))
+    Gtk.group_title(known, c(l.t("Paired for Wi‑Fi", "Dipasangkan untuk Wi‑Fi")))
     Gtk.visible(known, 0)
     Gtk.append(page, known)
 
@@ -469,6 +470,7 @@ priv fn build(ch: Choice) -> Ui needs { Gtk, Gui } {
 
 /// Fills the list of iPads anew.
 priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     for r in a.ui.rows { Gtk.group_remove(a.ui.pads, r) }
     a.ui.rows = []
     for i in 0..a.list.len() {
@@ -479,10 +481,10 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
         Gtk.row_markup(r, 0)
         Gtk.row_title(r, c(if p.name.is_empty() { "iPad" } else { p.name }))
         let new = p.way == "new"
-        Gtk.row_subtitle(r, c(if cable { "Kabel USB" } else if new { "Wi-Fi, belum dipasangkan" } else if p.app.is_empty() { "Wi-Fi" } else { "Wi-Fi, lewat ${p.app}" }))
+        Gtk.row_subtitle(r, c(if cable { l.t("USB cable", "Kabel USB") } else if new { l.t("Wi-Fi, not paired yet", "Wi-Fi, belum dipasangkan") } else if p.app.is_empty() { "Wi-Fi" } else { l.t("Wi-Fi, through ${p.app}", "Wi-Fi, lewat ${p.app}") }))
         let icon = Gtk.image(c(if cable { "drive-harddisk-usb-symbolic" } else { "network-wireless-symbolic" }))
         Gtk.row_prefix(r, icon)
-        let b = Gtk.button(c(if new { "Pasangkan" } else { "Sambungkan" }))
+        let b = Gtk.button(c(if new { l.t("Pair", "Pasangkan") } else { l.t("Connect", "Sambungkan") }))
         Gtk.valign(b, CENTER)
         if i == 0 { Gtk.css(b, c("suggested-action")) }
         Gui.on(b, c("clicked"), ID_PAD + i.to_u32())
@@ -492,8 +494,8 @@ priv fn App.show_pads(mut a: App) needs { Gtk, Gui } {
     }
     if a.list.len() == 0 {
         let r = Gtk.row()
-        Gtk.row_title(r, c(if a.listed { "Belum ada iPad" } else { "Mencari iPad…" }))
-        Gtk.row_subtitle(r, c("Buka app Blood Display di iPad, lalu colok kabel atau nyalakan Wi‑Fi di app-nya."))
+        Gtk.row_title(r, c(if a.listed { l.t("No iPad yet", "Belum ada iPad") } else { l.t("Looking for iPads…", "Mencari iPad…") }))
+        Gtk.row_subtitle(r, c(l.t("Open Blood Display on the iPad, then plug in the cable or turn on Wi‑Fi in the app.", "Buka app Blood Display di iPad, lalu colok kabel atau nyalakan Wi‑Fi di app-nya.")))
         let s = Gtk.spinner()
         Gtk.request(s, 18, 18)
         Gtk.row_prefix(r, s)
@@ -516,10 +518,11 @@ pub fn App.write_head(a: App, title: str, subtitle: str) needs { Gtk } {
 
 /// Shows the parts that belong to the phase.
 pub fn App.enter(mut a: App, phase: Phase) needs { Gtk, Gui } {
+    let l = a.lang
     a.phase = phase
     Gtk.visible(a.ui.spinner, if phase == .Trying { 1 } else { 0 })
     Gtk.visible(a.ui.main, if phase == .Idle { 0 } else { 1 })
-    Gtk.set_button(a.ui.main, c(if phase == .Trying { "Batal" } else { "Putuskan" }))
+    Gtk.set_button(a.ui.main, c(if phase == .Trying { l.t("Cancel", "Batal") } else { l.t("Disconnect", "Putuskan") }))
     Gtk.visible(a.ui.stats, if phase == .Live { 1 } else { 0 })
     Gtk.visible(a.ui.pads, if phase == .Idle { 1 } else { 0 })
     if phase != .Live { Gtk.visible(a.ui.offer, 0) }
@@ -532,23 +535,25 @@ pub fn App.enter(mut a: App, phase: Phase) needs { Gtk, Gui } {
         Gtk.visible(a.ui.send, 0)
     }
     if phase == .Idle {
-        a.head("Belum tersambung", if a.failed.is_empty() { "iPad jadi layar kedua laptopmu." } else { a.failed })
+        a.head(l.t("Not connected", "Belum tersambung"), if a.failed.is_empty() { l.t("Turn your iPad into this laptop's second screen.", "iPad jadi layar kedua laptopmu.") } else { a.failed })
         a.look_around()
     }
 }
 
 /// Starts looking for iPads.
 priv fn App.look_around(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     // Behind the tray icon nobody sees the list, and looking costs battery.
     if a.scan != 0 || !a.shown { return }
     a.listed = false
     a.scan = Gui.spawn(CHILD_LIST, c("${a.bin}\nlist\n--events"))
-    if a.scan == 0 { a.head("Perintah blood-display tidak ketemu", "Pasang ulang paketnya.") }
+    if a.scan == 0 { a.head(l.t("The blood-display command is missing", "Perintah blood-display tidak ketemu"), l.t("Reinstall the package.", "Pasang ulang paketnya.")) }
     a.list = []
     a.show_pads()
 }
 
 pub fn App.connect(mut a: App, p: Pad) needs { Gtk, Gui } {
+    let l = a.lang
     a.failed = ""
     if a.control.run != 0 {
         // One at a time: the screen follows once the control has let go.
@@ -568,12 +573,12 @@ pub fn App.connect(mut a: App, p: Pad) needs { Gtk, Gui } {
     a.current = .Some(p.clone())
     a.run = Gui.spawn(CHILD_RUN, c(std.text.join(words, "\n")))
     if a.run == 0 {
-        a.failed = "Perintah blood-display tidak ketemu. Pasang ulang paketnya."
+        a.failed = l.t("The blood-display command is missing. Reinstall the package.", "Perintah blood-display tidak ketemu. Pasang ulang paketnya.")
         a.enter(.Idle)
         return
     }
     a.enter(.Trying)
-    a.head("Menyambungkan…", if p.way == "usb" { "Lewat kabel USB" } else { "${p.name} lewat Wi-Fi" })
+    a.head(l.t("Connecting…", "Menyambungkan…"), if p.way == "usb" { l.t("Over the USB cable", "Lewat kabel USB") } else { l.t("${p.name} over Wi-Fi", "${p.name} lewat Wi-Fi") })
 }
 
 /// Says it with a notification when the window is not there to say it.
@@ -591,17 +596,18 @@ priv fn save_last(file: str, p: Pad) needs { std.sys.Fs } {
 
 /// One line from the running command.
 priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
+    let l = a.lang
     if a.stopping { return }
     let j = std.json.Cursor.new(line)
-    let why = reason(j.str_or("why", "") ?? "")
+    let why = reason(l, j.str_or("why", "") ?? "")
     match j.str_or("ev", "") ?? "" {
         "connected" => {
             a.enter(.Live)
             if a.last is .Some(p) { save_last(a.last_file, p) }
-            let way = if (j.str_or("way", "") ?? "") == "usb" { "Kabel USB" } else { "Wi-Fi" }
+            let way = if (j.str_or("way", "") ?? "") == "usb" { l.t("USB cable", "Kabel USB") } else { "Wi-Fi" }
             let w = (j.f64_or("width", 0.0) ?? 0.0).to_u32()
             let h = (j.f64_or("height", 0.0) ?? 0.0).to_u32()
-            a.head("Tersambung", "$way, $w × $h")
+            a.head(l.t("Connected", "Tersambung"), "$way, $w × $h")
             a.pair.offered = j.str_or("pair", "") ?? ""
             Gtk.visible(a.ui.offer, if a.pair.offered.is_empty() || a.pair.run != 0 { 0 } else { 1 })
             for l in [a.ui.fps, a.ui.delay, a.ui.mbps] { Gtk.set_label(l, c("–")) }
@@ -610,18 +616,18 @@ priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
             let fps = (j.f64_or("fps", 0.0) ?? 0.0).to_u32()
             let delay = (j.f64_or("delay", 0.0) ?? 0.0).to_u32()
             // A still desktop sends nothing, which is not zero speed.
-            Gtk.set_label(a.ui.fps, c(if fps == 0 { "diam" } else { "$fps" }))
+            Gtk.set_label(a.ui.fps, c(if fps == 0 { l.t("idle", "diam") } else { "$fps" }))
             Gtk.set_label(a.ui.delay, c(if delay == 0 { "–" } else { "$delay ms" }))
             Gtk.set_label(a.ui.mbps, c(std.text.fmt_f64_fixed(j.f64_or("mbps", 0.0) ?? 0.0, 1)))
         }
         "wifi" => {
             a.pair.offered = ""
             Gtk.visible(a.ui.offer, 0)
-            a.head("Tersambung", "Kabel USB, dan Wi-Fi siap menggantikan")
+            a.head(l.t("Connected", "Tersambung"), l.t("USB cable, with Wi-Fi ready to take over", "Kabel USB, dan Wi-Fi siap menggantikan"))
         }
         "reconnecting" => {
             a.enter(.Trying)
-            a.head("Menyambungkan lagi…", why)
+            a.head(l.t("Reconnecting…", "Menyambungkan lagi…"), why)
         }
         "waiting" | "ended" => {
             if needs_pairing(j.str_or("why", "") ?? "") {
@@ -631,10 +637,10 @@ priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
                     Gui.stop(a.run)
                     return
                 }
-                why = "Colok lagi kabelnya, atau tekan Batal lalu pasangkan iPad untuk Wi-Fi."
+                why = l.t("Plug the cable back in, or press Cancel and pair the iPad for Wi-Fi.", "Colok lagi kabelnya, atau tekan Batal lalu pasangkan iPad untuk Wi-Fi.")
             }
             a.enter(.Trying)
-            a.head("Menunggu iPad…", why)
+            a.head(l.t("Waiting for the iPad…", "Menunggu iPad…"), why)
         }
         "failed" => a.failed = move why,
         _ => {}
@@ -643,6 +649,7 @@ priv fn App.hear(mut a: App, line: str) needs { Gtk, Gui, std.sys.Fs } {
 
 /// The running command has ended.
 priv fn App.ended(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     a.run = 0
     if a.next is .Some(p) {
         a.connect(p.clone())
@@ -653,22 +660,24 @@ priv fn App.ended(mut a: App) needs { Gtk, Gui } {
         a.start_control()
         return
     }
-    if !a.stopping && a.failed.is_empty() { a.failed = "Sambungan berhenti. Coba sambungkan lagi." }
-    a.tell_away("Layar tambahan berhenti", a.failed)
+    if !a.stopping && a.failed.is_empty() { a.failed = l.t("The connection ended. Try connecting again.", "Sambungan berhenti. Coba sambungkan lagi.") }
+    a.tell_away(l.t("The extra screen stopped", "Layar tambahan berhenti"), a.failed)
     a.enter(.Idle)
 }
 
 pub fn App.stop(mut a: App) needs { Gtk, Gui } {
+    let l = a.lang
     a.stopping = true
     a.next = .None
     Gtk.hide_toasts(a.ui.overlay)
     if a.run != 0 {
         Gui.stop(a.run)
-        a.head("Memutuskan…", "")
+        a.head(l.t("Disconnecting…", "Memutuskan…"), "")
     }
 }
 
 priv fn App.chosen(mut a: App) needs { Gtk, Gui, std.sys.Fs } {
+    let l = a.lang
     let k = a.ui.control
     let ch = Choice {
         side: Gtk.combo_get(a.ui.side), quality: Gtk.combo_get(a.ui.quality), room: Gtk.combo_get(a.ui.room), fingers: Gtk.combo_get(a.ui.fingers),
@@ -687,31 +696,32 @@ priv fn App.chosen(mut a: App) needs { Gtk, Gui, std.sys.Fs } {
     if screen && a.run == 0 { return }
     if !screen && a.control.run == 0 { return }
     Gtk.hide_toasts(a.ui.overlay)
-    let t = Gtk.toast(c("Perlu sambung ulang"))
-    Gtk.toast_button(t, c("Terapkan"))
+    let t = Gtk.toast(c(l.t("Needs to reconnect", "Perlu sambung ulang")))
+    Gtk.toast_button(t, c(l.t("Apply", "Terapkan")))
     Gui.on(t, c("button-clicked"), ID_AGAIN)
     Gtk.show_toast(a.ui.overlay, t)
 }
 
 /// The tray's menu: one entry a line, "ID LABEL", with "-" before one that cannot be pressed.
-pub fn tray_menu(status: str, screen: bool, control: bool, last: str, paired: bool) -> str {
-    let first = if screen { "${ID_STOP} Putuskan layar tambahan" } else if last.is_empty() { "${ID_LAST} Sambungkan layar tambahan…" } else { "${ID_LAST} Sambungkan layar ke $last" }
-    let second = if control { "${ID_FLIP} Matikan Kendali iPad" } else if paired { "${ID_FLIP} Nyalakan Kendali iPad" } else { "${ID_FLIP} Pasangkan Kendali iPad…" }
-    "-${ID_TELL} $status\n0\n$first\n$second\n0\n${ID_SHOW} Buka jendela\n${ID_QUIT} Keluar"
+pub fn tray_menu(l: Lang, status: str, screen: bool, control: bool, last: str, paired: bool) -> str {
+    let first = if screen { "${ID_STOP} ${l.t("Disconnect the extra screen", "Putuskan layar tambahan")}" } else if last.is_empty() { "${ID_LAST} ${l.t("Connect the extra screen…", "Sambungkan layar tambahan…")}" } else { "${ID_LAST} ${l.t("Connect the screen to $last", "Sambungkan layar ke $last")}" }
+    let second = if control { "${ID_FLIP} ${l.t("Turn off iPad control", "Matikan Kendali iPad")}" } else if paired { "${ID_FLIP} ${l.t("Turn on iPad control", "Nyalakan Kendali iPad")}" } else { "${ID_FLIP} ${l.t("Pair for iPad control…", "Pasangkan Kendali iPad…")}" }
+    "-${ID_TELL} $status\n0\n$first\n$second\n0\n${ID_SHOW} ${l.t("Open window", "Buka jendela")}\n${ID_QUIT} ${l.t("Quit", "Keluar")}"
 }
 
 /// One line on where things stand.
 priv fn App.status(a: App) -> str {
+    let l = a.lang
     let pad = if a.current is .Some(p) { if p.name.is_empty() { "iPad" } else { p.name.clone() } } else { "iPad" }
     let other = if a.control.pad.is_empty() { "iPad" } else { a.control.pad.clone() }
-    if a.phase == .Live { return "Tersambung ke $pad" }
-    if a.phase == .Trying { return "Menyambungkan ke $pad…" }
+    if a.phase == .Live { return l.t("Connected to $pad", "Tersambung ke $pad") }
+    if a.phase == .Trying { return l.t("Connecting to $pad…", "Menyambungkan ke $pad…") }
     match a.control.state {
-        .Off => "Belum tersambung",
-        .Ready => if a.control.failed.is_empty() { "Kursor siap menyeberang ke $other" } else { "Kursor belum bisa menyeberang" },
-        .There => "Kursor ada di $other",
-        .Waiting => "Menunggu $other…",
-        _ => "Menyalakan Kendali iPad…",
+        .Off => l.t("Not connected", "Belum tersambung"),
+        .Ready => if a.control.failed.is_empty() { l.t("Pointer ready to cross to $other", "Kursor siap menyeberang ke $other") } else { l.t("Pointer can't cross yet", "Kursor belum bisa menyeberang") },
+        .There => l.t("Pointer is on $other", "Kursor ada di $other"),
+        .Waiting => l.t("Waiting for $other…", "Menunggu $other…"),
+        _ => l.t("Turning on iPad control…", "Menyalakan Kendali iPad…"),
     }
 }
 
@@ -721,7 +731,7 @@ priv fn App.show_tray(a: App) needs { Gui } {
     let on = a.phase == .Live || a.control.state == .Ready || a.control.state == .There
     let last = if a.last is .Some(p) { if p.name.is_empty() { "iPad" } else { p.name.clone() } } else { "" }
     Gui.tray(c(if on { "blood-display-on-symbolic" } else { "blood-display-symbolic" }), c("Blood Display: $status"),
-        c(tray_menu(status, a.phase != .Idle, a.control.state != .Off, last, !a.control.pad.is_empty())))
+        c(tray_menu(a.lang, status, a.phase != .Idle, a.control.state != .Off, last, !a.control.pad.is_empty())))
 }
 
 /// Brings the window to the front, on the page of the control or of the screen.
@@ -748,6 +758,7 @@ pub fn read_last(text: str) -> Option<Pad> {
 /// Closing the window leaves the icon in the tray. Without a tray it keeps what is connected;
 /// otherwise the program ends.
 priv fn App.closed(mut a: App) -> bool needs { Gtk, Gui } {
+    let l = a.lang
     let tray = Gui.in_tray() != 0
     let idle = a.run == 0 && a.control.run == 0
     if idle && !tray { return true }
@@ -757,13 +768,13 @@ priv fn App.closed(mut a: App) -> bool needs { Gtk, Gui } {
     if idle && a.scan != 0 { Gui.stop(a.scan) }
     if !a.told_hidden {
         a.told_hidden = true
-        let n = Gtk.note(c(if a.run != 0 { "iPad tetap tersambung" } else if a.control.run != 0 { "Kendali iPad tetap menyala" } else { "Blood Display tetap siap" }))
+        let n = Gtk.note(c(if a.run != 0 { l.t("The iPad stays connected", "iPad tetap tersambung") } else if a.control.run != 0 { l.t("iPad control stays on", "Kendali iPad tetap menyala") } else { l.t("Blood Display stays ready", "Blood Display tetap siap") }))
         if tray {
-            Gtk.note_body(n, c("Atur lewat ikonnya di baris atas layar."))
-            Gtk.note_button(n, c("Keluar"), c("app.keluar"))
+            Gtk.note_body(n, c(l.t("Manage it from its icon in the top bar.", "Atur lewat ikonnya di baris atas layar.")))
+            Gtk.note_button(n, c(l.t("Quit", "Keluar")), c("app.keluar"))
         } else {
-            Gtk.note_body(n, c("Buka Blood Display lagi untuk mengatur atau mematikannya."))
-            Gtk.note_button(n, c("Matikan"), c("app.putuskan"))
+            Gtk.note_body(n, c(l.t("Open Blood Display again to manage it or turn it off.", "Buka Blood Display lagi untuk mengatur atau mematikannya.")))
+            Gtk.note_button(n, c(l.t("Turn off", "Matikan")), c("app.putuskan"))
         }
         Gtk.notify(Gui.app(), c("hidden"), n)
     }
@@ -772,18 +783,19 @@ priv fn App.closed(mut a: App) -> bool needs { Gtk, Gui } {
 
 /// A picture of the window in each phase, for looking at it without a screen.
 priv fn rehearse(mut a: App, folder: str) needs { Gtk, Gui, std.sys.Fs } {
+    let l = a.lang
     let _ = Gui.picture(a.ui.window, c("$folder/mencari.png"))
     a.list = [
         Pad { way: "usb", id: "1", name: "iPad", ip: "" },
-        Pad { way: "wifi", id: "2", name: "iPad Rumah", ip: "192.168.1.20:9001" },
-        Pad { way: "new", id: "3", name: "iPad Kantor", ip: "192.168.1.21:9001" },
+        Pad { way: "wifi", id: "2", name: l.t("Home iPad", "iPad Rumah"), ip: "192.168.1.20:9001" },
+        Pad { way: "new", id: "3", name: l.t("Work iPad", "iPad Kantor"), ip: "192.168.1.21:9001" },
     ]
     a.show_pads()
     a.known = [a.list[1].clone()]
     a.show_known()
     let _ = Gui.picture(a.ui.window, c("$folder/ketemu.png"))
     a.enter(.Trying)
-    a.head("Menyambungkan…", "Lewat kabel USB")
+    a.head(l.t("Connecting…", "Menyambungkan…"), l.t("Over the USB cable", "Lewat kabel USB"))
     let _ = Gui.picture(a.ui.window, c("$folder/menyambung.png"))
     a.hear("{\"ev\":\"connected\",\"way\":\"usb\",\"width\":2360,\"height\":1640,\"pair\":\"3\"}")
     a.hear("{\"ev\":\"stats\",\"fps\":60,\"mbps\":21.4,\"delay\":24,\"held\":0}")
@@ -791,7 +803,7 @@ priv fn rehearse(mut a: App, folder: str) needs { Gtk, Gui, std.sys.Fs } {
     a.enter(.Idle)
     a.pair.run = 1
     for step in ["page", "code", "wrong", "code"] {
-        a.hear_pairing("{\"ev\":\"pair\",\"step\":\"$step\",\"name\":\"iPad Kantor\",\"id\":\"3\"}")
+        a.hear_pairing("{\"ev\":\"pair\",\"step\":\"$step\",\"name\":\"${l.t("Work iPad", "iPad Kantor")}\",\"id\":\"3\"}")
         if step != "wrong" { let _ = Gui.picture(a.ui.window, c("$folder/pasang-$step${if a.pair.wrong.is_empty() { "" } else { "-lagi" }}.png")) }
     }
     a.pair.run = 0
@@ -800,8 +812,8 @@ priv fn rehearse(mut a: App, folder: str) needs { Gtk, Gui, std.sys.Fs } {
     Gtk.visible(a.ui.screen, 0)
     Gtk.visible(a.ui.control.page, 1)
     let steps: Vec<(str, str, str)> = [
-        ("baru", "", ""), ("pairing", "pairing", "laptop"), ("kode", "confirm", "482916\niPad Rumah"),
-        ("siap", "ready", "iPad Rumah"), ("diipad", "ipad", "iPad Rumah"),
+        ("baru", "", ""), ("pairing", "pairing", "laptop"), ("kode", "confirm", "482916\n${l.t("Home iPad", "iPad Rumah")}"),
+        ("siap", "ready", l.t("Home iPad", "iPad Rumah")), ("diipad", "ipad", l.t("Home iPad", "iPad Rumah")),
     ]
     for s in steps {
         if s.1.is_empty() { a.show_control(.Off) } else { a.hear_control("{\"ev\":\"state\",\"state\":\"${s.1}\",\"detail\":${std.json.encode(s.2)}}") }
@@ -817,11 +829,12 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
             return 1
         }
         if started == 0 { return 0 }
+        let lang = read_language()
         let home = std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "/tmp"}/.config"
         let config = "$home/ipad-display/window.conf"
         let choice = load_choice(std.sys.Fs.read_text(config) ?? "")
         let a = App {
-            ui: build(choice), phase: .Idle, list: [], listed: false, scan: 0, run: 0, next: .None, current: .None,
+            ui: build(lang, choice), lang, phase: .Idle, list: [], listed: false, scan: 0, run: 0, next: .None, current: .None,
             last: read_last(std.sys.Fs.read_text("$home/ipad-display/last") ?? ""), last_file: "$home/ipad-display/last",
             choice, bin: std.sys.Env.var("IPAD_DISPLAY_BIN") ?? "blood-display", config, stopping: false, failed: "",
             told_hidden: false, shown: true, stays: false,
@@ -873,7 +886,7 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Fs } {
                 EV_EXIT => {
                     if ev.id == CHILD_PAIR { a.pairing_ended() } else if ev.id == CHILD_UNPAIR {
                         a.failed = ""
-                        if a.phase == .Idle && a.pair.run == 0 { a.head("Belum tersambung", "iPad jadi layar kedua laptopmu.") }
+                        if a.phase == .Idle && a.pair.run == 0 { a.head(lang.t("Not connected", "Belum tersambung"), lang.t("Turn your iPad into this laptop's second screen.", "iPad jadi layar kedua laptopmu.")) }
                     } else if ev.id == CHILD_FORGET {
                         a.load_paired()
                         a.show_control(.Off)

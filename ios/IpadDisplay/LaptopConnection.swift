@@ -107,7 +107,7 @@ final class LaptopConnection {
             guard let head = transport.read(4) else { break }
             let length = head.reduce(0) { $0 << 8 | Int($1) }
             guard length > 0, length <= (isTrusted ? Wire.largestFrame : Self.strangerFrame) else {
-                why = "data dari laptop tidak bisa dibaca"
+                why = String(localized: "data from the laptop cannot be read")
                 break
             }
             guard let payload = transport.read(length) else { break }

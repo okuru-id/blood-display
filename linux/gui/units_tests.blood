@@ -30,13 +30,35 @@ test "control choices become options" {
 }
 
 test "the tray offers what can be done now" {
-    let off = tray_menu("Belum tersambung", false, false, "iPad Rumah", false)
+    let off = tray_menu(.Id, "Belum tersambung", false, false, "iPad Rumah", false)
     assert off.starts_with("-${ID_TELL} Belum tersambung\n0\n${ID_LAST} Sambungkan layar ke iPad Rumah\n")
     assert off.contains("Pasangkan Kendali iPad") && off.ends_with("${ID_QUIT} Keluar")
-    assert tray_menu("", false, false, "", true).contains("${ID_LAST} Sambungkan layar tambahan…\n${ID_FLIP} Nyalakan")
-    assert tray_menu("", true, false, "", true).contains("${ID_STOP} Putuskan")
+    assert tray_menu(.Id, "", false, false, "", true).contains("${ID_LAST} Sambungkan layar tambahan…\n${ID_FLIP} Nyalakan")
+    assert tray_menu(.Id, "", true, false, "", true).contains("${ID_STOP} Putuskan")
+    let english = tray_menu(.En, "Not connected", false, false, "Home iPad", true)
+    assert english.starts_with("-${ID_TELL} Not connected\n0\n${ID_LAST} Connect the screen to Home iPad\n${ID_FLIP} Turn on iPad control\n")
+    assert english.ends_with("${ID_SHOW} Open window\n${ID_QUIT} Quit")
     assert read_last("wifi\niPad Rumah\n") == .Some(Pad { way: "wifi", id: "", name: "iPad Rumah", ip: "" })
     assert read_last("") == .None && read_last("lain\nx\n") == .None
+}
+
+test "the window speaks the desktop's language" {
+    assert language("", "id_ID.UTF-8") == .Id && language("id:en", "en_US.UTF-8") == .Id
+    assert language("en_US:en", "id_ID.UTF-8") == .En && language("ja:id", "ja_JP.UTF-8") == .Id
+    assert language("", "ja_JP.UTF-8") == .En && language("", "") == .En
+    // As for every program: with no language set, the list does not count.
+    assert language("id", "C.UTF-8") == .En && language("id", "") == .En
+    // Codes of other languages that only begin alike.
+    assert language("ido:eno", "ig_NG") == .En
+}
+
+test "known reasons have words in both languages" {
+    for why in ["usbmuxd is running but does not answer", "not paired with this laptop", "no encoder works"] {
+        assert reason(.En, why) != reason(.Id, why) && reason(.En, why) != why
+    }
+    assert control_reason(.En, "Bluetooth is off").contains("quick settings") && control_reason(.Id, "Bluetooth is off").contains("menu cepat")
+    // The rest is the command's own English.
+    assert reason(.Id, "something odd") == "something odd" && reason(.En, "") == ""
 }
 
 test "a long reason is cut" {

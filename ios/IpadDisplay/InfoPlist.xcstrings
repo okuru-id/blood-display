@@ -1,0 +1,22 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSLocalNetworkUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lets your laptop find this iPad and show its screen on it over Wi-Fi."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supaya laptopmu bisa menemukan iPad ini dan menampilkan layarnya lewat Wi-Fi."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
